@@ -1,0 +1,15 @@
+flutter_native_splash:
+  color: "#0A0A0B"
+  image: assets/images/logo/luxora_monogram.png
+  color_dark: "#0A0A0B"
+  image_dark: assets/images/logo/luxora_monogram.png
+
+  android_12:
+    color: "#0A0A0B"
+    image: assets/images/logo/luxora_monogram.png
+
+  android: true
+  ios: true
+  web: false
+
+  fullscreen: true

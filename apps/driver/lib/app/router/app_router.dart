@@ -1,0 +1,197 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../features_driver/bookings/presentation/pages/booking_detail_page.dart';
+import '../../features_driver/bookings/presentation/pages/driver_bookings_page.dart';
+import '../../features_driver/driver_auth/presentation/pages/driver_otp_page.dart';
+import '../../features_driver/driver_auth/presentation/pages/driver_kyc_page.dart';
+import '../../features_driver/driver_auth/presentation/pages/driver_pending_page.dart';
+import '../../features_driver/driver_auth/presentation/pages/driver_phone_page.dart';
+import '../../features_driver/driver_auth/presentation/pages/driver_welcome_page.dart';
+import '../../features_driver/driver_home/presentation/pages/driver_home_page.dart';
+import '../../features_driver/active_ride/presentation/pages/active_ride_page.dart';
+import '../../features_driver/driver_profile/presentation/pages/driver_documents_page.dart';
+import '../../features_driver/driver_profile/presentation/pages/driver_edit_profile_page.dart';
+import '../../features_driver/driver_profile/presentation/pages/driver_language_page.dart';
+import '../../features_driver/driver_profile/presentation/pages/driver_notifications_page.dart';
+import '../../features_driver/driver_profile/presentation/pages/driver_profile_page.dart';
+import '../../features_driver/driver_profile/presentation/pages/driver_schedule_page.dart';
+import '../../features_driver/stats/presentation/pages/driver_stats_page.dart';
+import '../../features_driver/support/presentation/pages/driver_support_page.dart';
+import '../../features_driver/support/presentation/pages/report_incident_page.dart';
+import '../../features_driver/support/presentation/pages/support_chat_page.dart';
+import '../../features_driver/driver_profile/presentation/pages/driver_vehicle_page.dart';
+import '../../features_driver/wallet/presentation/pages/recharge_page.dart';
+import '../../features_driver/wallet/presentation/pages/wallet_page.dart';
+import '../../features_driver/earnings/presentation/pages/earnings_history_page.dart';
+import '../../features_driver/earnings/presentation/pages/payout_methods_page.dart';
+import '../../features_driver/earnings/presentation/pages/payout_page.dart';
+import 'route_names.dart';
+import 'shell/driver_shell.dart';
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    initialLocation: RouteNames.welcome,
+    routes: [
+      // Racine → redirige vers welcome
+      GoRoute(
+        path: '/',
+        redirect: (_, __) => RouteNames.welcome,
+      ),
+
+      // Onboarding
+      GoRoute(
+        path: RouteNames.welcome,
+        name: 'welcome',
+        builder: (_, __) => const DriverWelcomePage(),
+      ),
+
+      // Auth
+      GoRoute(
+        path: RouteNames.phoneEntry,
+        name: 'phoneEntry',
+        builder: (_, __) => const DriverPhonePage(),
+      ),
+      GoRoute(
+        path: RouteNames.otpVerification,
+        name: 'otpVerification',
+        builder: (_, __) => const DriverOtpPage(),
+      ),
+      GoRoute(
+        path: RouteNames.driverKyc,
+        name: 'driverKyc',
+        builder: (_, __) => const DriverKycPage(),
+      ),
+      GoRoute(
+        path: RouteNames.driverPending,
+        name: 'driverPending',
+        builder: (_, __) => const DriverPendingPage(),
+      ),
+
+      // Shell
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return DriverShell(
+            currentIndex: navigationShell.currentIndex,
+            child: navigationShell,
+          );
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.driverHome,
+                name: 'driverHome',
+                builder: (_, __) => const DriverHomePage(),
+                routes: [
+                  GoRoute(
+                    path: 'ride/active',
+                    name: 'activeRide',
+                    builder: (_, __) => const ActiveRidePage(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.bookings,
+                name: 'bookings',
+                builder: (_, __) => const DriverBookingsPage(),
+                routes: [
+                  GoRoute(
+                    path: ':bookingId',
+                    name: 'bookingDetail',
+                    builder: (context, state) => BookingDetailPage(
+                      bookingId: state.pathParameters['bookingId']!,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.wallet,
+                name: 'wallet',
+                builder: (_, __) => const WalletPage(),
+                routes: [
+                  GoRoute(
+                    path: 'recharge',
+                    name: 'recharge',
+                    builder: (_, __) => const RechargePage(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.driverProfile,
+                name: 'driverProfile',
+                builder: (_, __) => const DriverProfilePage(),
+                routes: [
+                  GoRoute(
+                    path: 'edit',
+                    name: 'editProfile',
+                    builder: (_, __) => const DriverEditProfilePage(),
+                  ),
+                  GoRoute(
+                    path: 'vehicle',
+                    name: 'vehicle',
+                    builder: (_, __) => const DriverVehiclePage(),
+                  ),
+                  GoRoute(
+                    path: 'documents',
+                    name: 'documents',
+                    builder: (_, __) => const DriverDocumentsPage(),
+                  ),
+                  GoRoute(
+                    path: 'notifications',
+                    name: 'notifications',
+                    builder: (_, __) => const DriverNotificationsPage(),
+                  ),
+                  GoRoute(
+                    path: 'language',
+                    name: 'language',
+                    builder: (_, __) => const DriverLanguagePage(),
+                  ),
+                  GoRoute(
+                    path: 'schedule',
+                    name: 'schedule',
+                    builder: (_, __) => const DriverSchedulePage(),
+                  ),
+                  GoRoute(
+                    path: 'stats',
+                    name: 'driverStats',
+                    builder: (_, __) => const DriverStatsPage(),
+                  ),
+                  GoRoute(
+                    path: 'support',
+                    name: 'support',
+                    builder: (_, __) => const DriverSupportPage(),
+                    routes: [
+                      GoRoute(
+                        path: 'chat',
+                        name: 'supportChat',
+                        builder: (_, __) => const SupportChatPage(),
+                      ),
+                      GoRoute(
+                        path: 'report-incident',
+                        name: 'reportIncident',
+                        builder: (_, __) => const ReportIncidentPage(),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+});

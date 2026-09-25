@@ -1,0 +1,677 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../../../../app/router/route_names.dart';
+import '../../../../core/services/routing_service.dart';
+import '../../../../design_system/components/buttons/luxora_ghost_button.dart';
+import '../../../../design_system/components/buttons/luxora_primary_button.dart';
+import '../../../../design_system/components/media/luxora_avatar.dart';
+import '../../../../design_system/components/media/luxora_map.dart';
+import '../../../../design_system/components/navigation/luxora_app_bar.dart';
+import '../../../../design_system/components/surfaces/luxora_card.dart';
+import '../../../../design_system/foundations/colors/luxora_colors.dart';
+import '../../../../design_system/foundations/spacing/luxora_radii.dart';
+import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
+import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
+import '../../../../design_system/layouts/luxora_scaffold.dart';
+import '../providers/booking_provider.dart';
+import '../providers/destination_provider.dart';
+import '../providers/tracking_provider.dart';
+import '../widgets/ride_timeline.dart';
+
+final _routingServiceProvider = Provider<RoutingService>((ref) {
+  return RoutingService();
+});
+
+class RideTrackingPage extends ConsumerStatefulWidget {
+  const RideTrackingPage({super.key});
+
+  @override
+  ConsumerState<RideTrackingPage> createState() => _RideTrackingPageState();
+}
+
+class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
+  final _mapController = MapController();
+
+  RouteResult? _route;
+  bool _isLoadingRoute = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fetchRoute());
+  }
+
+  Future<void> _fetchRoute() async {
+    final pickup = ref.read(selectedPickupProvider);
+    final destination = ref.read(selectedDestinationProvider);
+
+    if (destination == null) {
+      setState(() => _isLoadingRoute = false);
+      return;
+    }
+
+    setState(() => _isLoadingRoute = true);
+
+    final route = await ref.read(_routingServiceProvider).getRoute(
+          origin: pickup,
+          destination: destination.latLng,
+        );
+
+    if (!mounted) return;
+
+    setState(() {
+      _route = route;
+      _isLoadingRoute = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bookingState = ref.watch(bookingProvider);
+    final bookingId = bookingState.bookingId;
+
+    // ⚠️ Écoute les changements de statut
+    if (bookingId != null) {
+      ref.listen(bookingTrackingProvider(bookingId), (prev, next) {
+        final prevStatus = prev?.valueOrNull?.status;
+        final nextStatus = next.valueOrNull?.status;
+        if (prevStatus == nextStatus) return;
+        if (nextStatus == 'completed' && context.mounted) {
+          context.push(RouteNames.bookingCompleted);
+        }
+      });
+    }
+
+    final trackingAsync = bookingId != null
+        ? ref.watch(bookingTrackingProvider(bookingId))
+        : const AsyncValue<BookingTrackingState?>.data(null);
+    final tracking = trackingAsync.valueOrNull;
+    final status = tracking?.status ?? 'pending';
+
+    final vehicles = ref.watch(vehicleClassesProvider);
+    final vehicle = vehicles.firstWhere(
+      (v) => v.id == bookingState.selectedVehicleId,
+      orElse: () => vehicles.first,
+    );
+
+    final pickup = ref.watch(selectedPickupProvider);
+    final destination = ref.watch(selectedDestinationProvider);
+    final driverPos = tracking?.driverPosition;
+
+    final routePoints = _route?.points ??
+        (destination != null ? [pickup, destination.latLng] : <LatLng>[]);
+
+    final center = destination != null
+        ? LatLng(
+            (pickup.latitude + destination.latLng.latitude) / 2,
+            (pickup.longitude + destination.latLng.longitude) / 2,
+          )
+        : pickup;
+
+    return LuxoraScaffold(
+      scrollable: false,
+      applyPadding: false,
+      appBar: const LuxoraAppBar(
+        forceBackButton: false,
+        overline: 'En cours',
+        title: 'Votre chauffeur',
+      ),
+      body: Column(
+        children: [
+          // ─── Carte ─────────────────────────────────
+          Expanded(
+            flex: 5,
+            child: Stack(
+              children: [
+                LuxoraMap(
+                  mapController: _mapController,
+                  center: center,
+                  initialZoom: 13.5,
+                  markers: [
+                    // Pickup
+                    Marker(
+                      point: pickup,
+                      width: 32,
+                      height: 32,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: LuxoraColors.textSecondary,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: LuxoraColors.obsidian,
+                            width: 2,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.trip_origin_rounded,
+                          size: 14,
+                          color: LuxoraColors.obsidian,
+                        ),
+                      ),
+                    ),
+
+                    // Destination
+                    if (destination != null)
+                      Marker(
+                        point: destination.latLng,
+                        width: 48,
+                        height: 48,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: LuxoraColors.champagne,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: LuxoraColors.obsidian,
+                              width: 3,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: LuxoraColors.champagne
+                                    .withOpacity(0.5),
+                                blurRadius: 20,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.location_on_rounded,
+                            size: 24,
+                            color: LuxoraColors.obsidian,
+                          ),
+                        ),
+                      ),
+
+                    // Chauffeur (live)
+                    if (driverPos != null)
+                      Marker(
+                        point: driverPos,
+                        width: 52,
+                        height: 52,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: LuxoraColors.obsidian,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: LuxoraColors.champagne,
+                              width: 2.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: LuxoraColors.champagne
+                                    .withOpacity(0.4),
+                                blurRadius: 16,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.directions_car_filled_rounded,
+                            size: 24,
+                            color: LuxoraColors.champagne,
+                          ),
+                        ),
+                      ),
+                  ],
+                  polylines: routePoints.length >= 2
+                      ? [
+                          Polyline(
+                            points: routePoints,
+                            color: Colors.white,
+                            strokeWidth: 10,
+                          ),
+                          Polyline(
+                            points: routePoints,
+                            color: LuxoraColors.champagneDeep,
+                            strokeWidth: 6,
+                          ),
+                        ]
+                      : [],
+                ),
+
+                // Bannière ETA
+                Positioned(
+                  top: 16,
+                  left: 16,
+                  right: 16,
+                  child: _StatusBanner(
+                    status: status,
+                    route: _route,
+                    isLoading: _isLoadingRoute,
+                  ),
+                ),
+
+                // Bouton recentrer
+                Positioned(
+                  bottom: 16,
+                  right: 16,
+                  child: Material(
+                    color: LuxoraColors.obsidian.withOpacity(0.9),
+                    shape: const CircleBorder(
+                      side: BorderSide(
+                        color: LuxoraColors.dividerGold,
+                        width: 0.5,
+                      ),
+                    ),
+                    child: InkWell(
+                      onTap: () => _mapController.move(center, 13.5),
+                      customBorder: const CircleBorder(),
+                      child: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Icon(
+                          Icons.my_location_rounded,
+                          size: 20,
+                          color: LuxoraColors.champagne,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // ─── Contenu ───────────────────────────────
+          Expanded(
+            flex: 5,
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Titre dynamique
+                  Text(
+                    _titleFor(status),
+                    style: LuxoraTextStyles.displayMedium
+                        .copyWith(fontSize: 24),
+                  ),
+
+                  const SizedBox(height: LuxoraSpacing.lg),
+
+                  // Carte chauffeur
+                  LuxoraCard(
+                    goldBorder: true,
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        LuxoraAvatar(
+                          initials: _initials(tracking?.driverName),
+                          size: 56,
+                          goldBorder: true,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                tracking?.driverName ?? 'Chauffeur',
+                                style: LuxoraTextStyles.titleMedium
+                                    .copyWith(fontSize: 18),
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 14,
+                                    color: LuxoraColors.champagne,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    tracking?.driverRating != null
+                                        ? '${tracking!.driverRating!.toStringAsFixed(2)} · ${tracking.driverVehicle ?? vehicle.name}'
+                                        : vehicle.name,
+                                    style: LuxoraTextStyles.bodySmall
+                                        .copyWith(fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (tracking?.driverRating != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: LuxoraColors.champagne
+                                  .withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: LuxoraColors.champagne
+                                    .withOpacity(0.3),
+                                width: 0.5,
+                              ),
+                            ),
+                            child: Text(
+                              tracking!.driverRating!.toStringAsFixed(2),
+                              style: LuxoraTextStyles.caption.copyWith(
+                                color: LuxoraColors.champagne,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: LuxoraSpacing.lg),
+
+                  // Timeline
+                  Text(
+                    'PROGRESSION',
+                    style: LuxoraTextStyles.overline.copyWith(
+                      fontSize: 10,
+                      color: LuxoraColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  RideTimeline(
+                    steps: [
+                      RideTimelineStep(
+                        label: 'Réservation confirmée',
+                        subtitle: 'Votre demande est acceptée',
+                        done: status != 'pending',
+                        active: status == 'pending',
+                      ),
+                      RideTimelineStep(
+                        label: 'Chauffeur en route',
+                        subtitle: status == 'accepted' ||
+                                status == 'driver_arriving'
+                            ? 'Il arrive bientôt'
+                            : 'Chauffeur en route',
+                        done: status == 'arrived' ||
+                            status == 'in_progress' ||
+                            status == 'completed',
+                        active: status == 'accepted' ||
+                            status == 'driver_arriving',
+                      ),
+                      RideTimelineStep(
+                        label: 'Prise en charge',
+                        subtitle: status == 'arrived'
+                            ? 'Votre chauffeur est là'
+                            : 'Rendez-vous au point de départ',
+                        done: status == 'in_progress' ||
+                            status == 'completed',
+                        active: status == 'arrived',
+                      ),
+                      RideTimelineStep(
+                        label: 'Destination',
+                        subtitle:
+                            destination?.label ?? 'Non spécifiée',
+                        done: status == 'completed',
+                        active: status == 'in_progress',
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: LuxoraSpacing.lg),
+
+                  // Véhicule
+                  LuxoraCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: LuxoraColors.graphite,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            vehicle.icon,
+                            color: LuxoraColors.champagne,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${vehicle.name} · ${vehicle.tagline}',
+                                style: LuxoraTextStyles.labelLarge
+                                    .copyWith(fontSize: 13),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Plaque · AB-123-CD',
+                                style: LuxoraTextStyles.bodySmall
+                                    .copyWith(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: LuxoraSpacing.lg),
+
+                  // Actions
+                  if (status == 'accepted' ||
+                      status == 'driver_arriving' ||
+                      status == 'arrived')
+                    LuxoraGhostButton(
+                      label: 'Contacter le chauffeur',
+                      icon: Icons.chat_bubble_outline,
+                      onPressed: () =>
+                          context.push(RouteNames.conciergeChat),
+                    ),
+
+                  if (status == 'accepted' ||
+                      status == 'driver_arriving') ...[
+                    const SizedBox(height: 12),
+                    LuxoraGhostButton(
+                      label: 'Annuler la course',
+                      icon: Icons.close_rounded,
+                      onPressed: () => _confirmCancel(context, ref),
+                    ),
+                  ],
+
+                  if (status == 'completed') ...[
+                    const SizedBox(height: 12),
+                    LuxoraPrimaryButton(
+                      label: 'Voir le détail',
+                      icon: Icons.receipt_long_rounded,
+                      onPressed: () =>
+                          context.push(RouteNames.bookingCompleted),
+                    ),
+                  ],
+
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _titleFor(String status) {
+    switch (status) {
+      case 'pending':
+        return 'Recherche\nd\'un chauffeur.';
+      case 'accepted':
+        return 'Chauffeur\nen route.';
+      case 'driver_arriving':
+        return 'Votre chauffeur\narrive.';
+      case 'arrived':
+        return 'Votre chauffeur\nest là.';
+      case 'in_progress':
+        return 'Course\nen cours.';
+      case 'completed':
+        return 'Course\nterminée.';
+      case 'cancelled':
+        return 'Course\nannulée.';
+      default:
+        return 'En cours.';
+    }
+  }
+
+  String _initials(String? name) {
+    if (name == null || name.isEmpty) return 'LX';
+    final parts = name.split(' ');
+    if (parts.length >= 2) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return name[0].toUpperCase();
+  }
+
+  Future<void> _confirmCancel(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: LuxoraColors.graphite,
+        title: const Text('Annuler la course ?'),
+        content: const Text(
+          'Le chauffeur sera notifié de l\'annulation.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Non'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Oui, annuler'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      ref.read(bookingProvider.notifier).reset();
+      context.go(RouteNames.home);
+    }
+  }
+}
+
+// ─── Bannière statut ──────────────────────────────────────
+class _StatusBanner extends StatelessWidget {
+  const _StatusBanner({
+    required this.status,
+    required this.route,
+    required this.isLoading,
+  });
+
+  final String status;
+  final RouteResult? route;
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = _labelAndColor();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: LuxoraColors.obsidian.withOpacity(0.95),
+        borderRadius: LuxoraRadii.brLg,
+        border: Border.all(
+          color: color.withOpacity(0.3),
+          width: 0.8,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.5),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: color.withOpacity(0.5),
+                  blurRadius: 8,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isLoading
+                      ? 'Calcul de l\'itinéraire…'
+                      : label,
+                  style: LuxoraTextStyles.labelMedium.copyWith(
+                    color: LuxoraColors.textPrimary,
+                    fontSize: 13,
+                  ),
+                ),
+                if (route != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '${route!.distanceText} · ${route!.durationText}',
+                    style: LuxoraTextStyles.caption.copyWith(
+                      fontSize: 10,
+                      color: LuxoraColors.textTertiary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (isLoading)
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.5,
+                color: LuxoraColors.champagne,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  (String, Color) _labelAndColor() {
+    switch (status) {
+      case 'pending':
+        return ('Recherche d\'un chauffeur…', LuxoraColors.textSecondary);
+      case 'accepted':
+        return ('Chauffeur en route', LuxoraColors.champagne);
+      case 'driver_arriving':
+        return ('Votre chauffeur arrive', LuxoraColors.champagne);
+      case 'arrived':
+        return ('Votre chauffeur est là', LuxoraColors.success);
+      case 'in_progress':
+        return ('Course en cours', LuxoraColors.champagne);
+      case 'completed':
+        return ('Course terminée', LuxoraColors.success);
+      case 'cancelled':
+        return ('Course annulée', LuxoraColors.error);
+      default:
+        return ('En cours', LuxoraColors.champagne);
+    }
+  }
+}

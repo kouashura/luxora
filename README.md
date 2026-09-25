@@ -1,65 +1,33 @@
-# LUXORA
+# LUXORA — Monorepo
 
-> Chauffeur privé & conciergerie de luxe — application Flutter.
+Marketplace de mobilite premium.
 
-[![CI](https://github.com/TON_USER/luxora/actions/workflows/ci.yml/badge.svg)](https://github.com/TON_USER/luxora/actions/workflows/ci.yml)
-[![CD Staging](https://github.com/TON_USER/luxora/actions/workflows/cd_staging.yml/badge.svg)](https://github.com/TON_USER/luxora/actions/workflows/cd_staging.yml)
-[![Flutter](https://img.shields.io/badge/Flutter-3.24.5-blue.svg)](https://flutter.dev)
+## Structure
 
-## À propos
+apps/
+  client/     app cliente Flutter
+  driver/     app chauffeur Flutter
 
-LUXORA est une application de chauffeur privé et conciergerie de luxe.
-Design signature : noir obsidienne, or champagne, typographie éditoriale.
+packages/
+  luxora_core/             services partages
+  luxora_design_system/    UI kit partage
 
-## Démarrage
+docs/         documentation globale
 
-    flutter pub get
-    flutter run -t lib/main_dev.dart -d chrome
+## Commandes
 
-## Architecture
+Client :
+  cd apps/client
+  flutter run -d DEVICE -t lib/main_dev.dart
 
-    lib/
-    ├── app/              # MaterialApp, router, shell, guards
-    ├── core/             # config, DI, services
-    ├── design_system/    # fondations + composants
-    └── features/         # auth, onboarding, home, booking,
-                          # fleet, concierge, driver, profile,
-                          # membership, safety, notifications
+Driver :
+  cd apps/driver
+  flutter run -d DEVICE -t lib/main_dev.dart
 
-## Design system
+## Docs
 
-- **Couleurs** : obsidienne #0B0B0D, or champagne #C9A24B
-- **Typographie** : Playfair Display + Manrope
-- **Motion** : transitions lentes, courbes douces
+docs/architecture.md
+docs/design_system.md
+docs/firebase_setup.md
 
-## CI/CD
-
-- **CI** : analyze + tests + build APK debug sur chaque PR
-- **CD staging** : APK artifact sur push develop
-
-## Secrets GitHub (optionnels)
-
-- ANDROID_GOOGLE_SERVICES_JSON_B64
-- FIREBASE_OPTIONS_B64
-- FIREBASE_ANDROID_APP_ID
-- FIREBASE_SERVICE_ACCOUNT_STAGING
-
-## License
-
-Propriétaire — © 2026 LUXORA.
-# luxora
-
-LUXORA — Chauffeur privé & conciergerie de luxe.
-
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+LUXORA 2026
