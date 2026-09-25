@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +21,7 @@ import '../../../../design_system/foundations/spacing/luxora_radii.dart';
 import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
 import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../design_system/layouts/luxora_scaffold.dart';
+import '../../data/services/booking_actions_provider.dart';
 import '../providers/booking_provider.dart';
 import '../providers/destination_provider.dart';
 import '../providers/tracking_provider.dart';
@@ -34,6 +37,12 @@ final _routingServiceProvider = Provider<RoutingService>((ref) {
   return RoutingService();
 });
 
+/// Tarif attente (FCFA/min) après les 3 minutes gratuites.
+const int _kWaitingRate = 500;
+
+/// Minutes gratuites avant facturation.
+const int _kFreeWaitingMinutes = 3;
+
 class RideTrackingPage extends ConsumerStatefulWidget {
   const RideTrackingPage({super.key});
 
@@ -47,6 +56,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
   RouteResult? _route;
   bool _isLoadingRoute = true;
   bool _autoFollow = true;
+  bool _isWaiting = false;
 
   @override
   void initState() {
@@ -117,11 +127,8 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
       (prev, next) {
         final newPos = next.valueOrNull?.driverPosition;
         final oldPos = prev?.valueOrNull?.driverPosition;
-
-        if (newPos != null && newPos != oldPos) {
-          if (_autoFollow) {
-            _mapController.move(newPos, _mapController.camera.zoom);
-          }
+        if (newPos != null && newPos != oldPos && _autoFollow) {
+          _mapController.move(newPos, _mapController.camera.zoom);
         }
       },
     );
@@ -295,6 +302,8 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                         LuxoraTextStyles.displayMedium.copyWith(fontSize: 24),
                   ),
                   const SizedBox(height: LuxoraSpacing.lg),
+
+                  // ─── Carte chauffeur ──────────────────
                   LuxoraCard(
                     goldBorder: true,
                     padding: const EdgeInsets.all(16),
@@ -339,7 +348,19 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                       ],
                     ),
                   ),
+
+                  // ─── Chrono d'attente ────────────────
+                  if (status == 'waiting' ||
+                      (status == 'arrived' && _isWaiting)) ...[
+                    const SizedBox(height: LuxoraSpacing.lg),
+                    _WaitingTimer(
+                      startedAt: tracking?.waitingStartedAt,
+                    ),
+                  ],
+
                   const SizedBox(height: LuxoraSpacing.lg),
+
+                  // ─── Timeline ────────────────────────
                   Text(
                     'PROGRESSION',
                     style: LuxoraTextStyles.overline.copyWith(
@@ -363,6 +384,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                                 ? 'Il arrive bientôt'
                                 : 'Chauffeur en route',
                         done: status == 'arrived' ||
+                            status == 'waiting' ||
                             status == 'in_progress' ||
                             status == 'completed',
                         active:
@@ -370,11 +392,11 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                       ),
                       RideTimelineStep(
                         label: 'Prise en charge',
-                        subtitle: status == 'arrived'
+                        subtitle: status == 'arrived' || status == 'waiting'
                             ? 'Votre chauffeur est là'
                             : 'Rendez-vous au point de départ',
                         done: status == 'in_progress' || status == 'completed',
-                        active: status == 'arrived',
+                        active: status == 'arrived' || status == 'waiting',
                       ),
                       RideTimelineStep(
                         label: 'Destination',
@@ -384,7 +406,10 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: LuxoraSpacing.lg),
+
+                  // ─── Véhicule ────────────────────────
                   LuxoraCard(
                     padding: const EdgeInsets.all(14),
                     child: Row(
@@ -424,15 +449,65 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                       ],
                     ),
                   ),
+
                   const SizedBox(height: LuxoraSpacing.lg),
+
+                  // ─── Actions ─────────────────────────
                   if (status == 'accepted' ||
                       status == 'driver_arriving' ||
-                      status == 'arrived')
+                      status == 'arrived' ||
+                      status == 'waiting')
                     LuxoraGhostButton(
                       label: 'Contacter le chauffeur',
                       icon: Icons.chat_bubble_outline,
                       onPressed: () => context.push(RouteNames.conciergeChat),
                     ),
+
+                  // Bouton OK "je suis là"
+                  if (status == 'arrived' && !_isWaiting) ...[
+                    const SizedBox(height: 12),
+                    LuxoraPrimaryButton(
+                      label: 'OK, je suis là',
+                      icon: Icons.check_circle_rounded,
+                      onPressed: _handleWaitingClick,
+                    ),
+                  ],
+
+                  // Indicateur "Attente en cours"
+                  if (status == 'waiting' || _isWaiting) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: LuxoraColors.success.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: LuxoraColors.success.withOpacity(0.3),
+                          width: 0.5,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.timer_outlined,
+                            size: 18,
+                            color: LuxoraColors.success,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Attente en cours',
+                              style: LuxoraTextStyles.bodySmall.copyWith(
+                                color: LuxoraColors.success,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
                   if (status == 'accepted' || status == 'driver_arriving') ...[
                     const SizedBox(height: 12),
                     LuxoraGhostButton(
@@ -441,6 +516,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                       onPressed: () => _confirmCancel(context, ref),
                     ),
                   ],
+
                   if (status == 'completed') ...[
                     const SizedBox(height: 12),
                     LuxoraPrimaryButton(
@@ -450,6 +526,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                           context.push(RouteNames.bookingCompleted),
                     ),
                   ],
+
                   const SizedBox(height: 32),
                 ],
               ),
@@ -458,6 +535,20 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _handleWaitingClick() async {
+    final bookingId = ref.read(bookingProvider).bookingId;
+    if (bookingId == null) return;
+
+    await ref.read(_alertServiceProvider).stop();
+
+    try {
+      await ref.read(bookingActionsServiceProvider).startWaiting(bookingId);
+      if (mounted) setState(() => _isWaiting = true);
+    } catch (e) {
+      debugPrint('handleWaitingClick error: $e');
+    }
   }
 
   void _notifyAccepted() {
@@ -480,7 +571,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
     LocalNotificationService.instance.showWithSound(
       id: 3,
       title: 'Votre chauffeur est là',
-      body: 'Rendez-vous au point de départ.',
+      body: 'Confirmez votre présence dans l\'app.',
     );
     ref.read(_alertServiceProvider).playArrivalAlert();
   }
@@ -495,6 +586,8 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         return 'Votre chauffeur\narrive.';
       case 'arrived':
         return 'Votre chauffeur\nest là.';
+      case 'waiting':
+        return 'Vous êtes\nen attente.';
       case 'in_progress':
         return 'Course\nen cours.';
       case 'completed':
@@ -547,6 +640,143 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
   }
 }
 
+// ─── Chrono d'attente en temps réel ──────────────────────
+class _WaitingTimer extends StatefulWidget {
+  const _WaitingTimer({required this.startedAt});
+
+  final DateTime? startedAt;
+
+  @override
+  State<_WaitingTimer> createState() => _WaitingTimerState();
+}
+
+class _WaitingTimerState extends State<_WaitingTimer> {
+  Timer? _timer;
+  Duration _elapsed = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _tick() {
+    final start = widget.startedAt;
+    if (start == null) {
+      setState(() => _elapsed = Duration.zero);
+      return;
+    }
+    setState(() => _elapsed = DateTime.now().difference(start));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMin = _elapsed.inMinutes;
+    final billedMin = (totalMin - _kFreeWaitingMinutes).clamp(0, 9999);
+    final cost = billedMin * _kWaitingRate;
+
+    final freeRemaining = (_kFreeWaitingMinutes - totalMin).clamp(0, 9999);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: LuxoraColors.graphite,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: billedMin > 0
+              ? LuxoraColors.error.withOpacity(0.4)
+              : LuxoraColors.champagne.withOpacity(0.4),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.timer_outlined,
+                size: 20,
+                color:
+                    billedMin > 0 ? LuxoraColors.error : LuxoraColors.champagne,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Temps d\'attente',
+                style: LuxoraTextStyles.labelLarge.copyWith(
+                  fontSize: 13,
+                  color: billedMin > 0
+                      ? LuxoraColors.error
+                      : LuxoraColors.champagne,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${_elapsed.inMinutes.toString().padLeft(2, '0')}:${(_elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
+                style: LuxoraTextStyles.displayMedium.copyWith(
+                  fontSize: 22,
+                  color: billedMin > 0
+                      ? LuxoraColors.error
+                      : LuxoraColors.champagne,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (freeRemaining > 0)
+            Row(
+              children: [
+                const Icon(
+                  Icons.card_giftcard_rounded,
+                  size: 14,
+                  color: LuxoraColors.success,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Gratuit : encore $freeRemaining min',
+                    style: LuxoraTextStyles.bodySmall.copyWith(
+                      fontSize: 12,
+                      color: LuxoraColors.success,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$billedMin min × $_kWaitingRate F/min',
+                    style: LuxoraTextStyles.bodySmall.copyWith(
+                      fontSize: 12,
+                      color: LuxoraColors.textSecondary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${cost.toStringAsFixed(0)} F',
+                  style: LuxoraTextStyles.labelLarge.copyWith(
+                    fontSize: 14,
+                    color: LuxoraColors.error,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 // ─── Marker chauffeur avec halo pulsant ──────────────────
 class DriverMarker extends StatefulWidget {
   const DriverMarker({super.key});
@@ -585,7 +815,6 @@ class _DriverMarkerState extends State<DriverMarker>
         return Stack(
           alignment: Alignment.center,
           children: [
-            // Halo pulsant
             Transform.scale(
               scale: scale,
               child: Opacity(
@@ -600,7 +829,6 @@ class _DriverMarkerState extends State<DriverMarker>
                 ),
               ),
             ),
-            // Marker
             Container(
               width: 52,
               height: 52,
@@ -732,6 +960,8 @@ class _StatusBanner extends StatelessWidget {
         return ('Votre chauffeur arrive', LuxoraColors.champagne);
       case 'arrived':
         return ('Votre chauffeur est là', LuxoraColors.success);
+      case 'waiting':
+        return ('Attente en cours', LuxoraColors.champagne);
       case 'in_progress':
         return ('Course en cours', LuxoraColors.champagne);
       case 'completed':

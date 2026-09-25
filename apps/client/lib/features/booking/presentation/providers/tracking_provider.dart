@@ -18,6 +18,9 @@ class BookingTrackingState extends Equatable {
     this.driverPosition,
     this.estimatedPrice,
     this.finalPrice,
+    this.waitingStartedAt,
+    this.waitingMinutes,
+    this.waitingCost,
     this.distanceKm,
     this.durationMin,
     this.updatedAt,
@@ -33,6 +36,16 @@ class BookingTrackingState extends Equatable {
   final LatLng? driverPosition;
   final double? estimatedPrice;
   final double? finalPrice;
+
+  /// Date/heure à laquelle le client a cliqué "OK, je suis là".
+  final DateTime? waitingStartedAt;
+
+  /// Nombre de minutes d'attente facturées.
+  final int? waitingMinutes;
+
+  /// Coût de l'attente (500 F/min après 3 min gratuites).
+  final double? waitingCost;
+
   final double? distanceKm;
   final int? durationMin;
   final DateTime? updatedAt;
@@ -40,6 +53,7 @@ class BookingTrackingState extends Equatable {
   bool get isAccepted => status == 'accepted';
   bool get isDriverArriving => status == 'driver_arriving';
   bool get isArrived => status == 'arrived';
+  bool get isWaiting => status == 'waiting';
   bool get isInProgress => status == 'in_progress';
   bool get isCompleted => status == 'completed';
   bool get isCancelled => status == 'cancelled';
@@ -54,6 +68,8 @@ class BookingTrackingState extends Equatable {
         return 'Votre chauffeur arrive';
       case 'arrived':
         return 'Votre chauffeur est là';
+      case 'waiting':
+        return 'Vous attendez le chauffeur';
       case 'in_progress':
         return 'Course en cours';
       case 'completed':
@@ -72,6 +88,8 @@ class BookingTrackingState extends Equatable {
         driverId,
         driverPosition,
         finalPrice,
+        waitingStartedAt,
+        waitingCost,
       ];
 }
 
@@ -105,6 +123,9 @@ BookingTrackingState? _mapBookingSnap(
     driverPosition: driverPos,
     estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble(),
     finalPrice: (data['finalPrice'] as num?)?.toDouble(),
+    waitingStartedAt: (data['waitingStartedAt'] as Timestamp?)?.toDate(),
+    waitingMinutes: (data['waitingMinutes'] as num?)?.toInt(),
+    waitingCost: (data['waitingCost'] as num?)?.toDouble(),
     distanceKm: (data['distanceKm'] as num?)?.toDouble(),
     durationMin: (data['durationMin'] as num?)?.toInt(),
     updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),

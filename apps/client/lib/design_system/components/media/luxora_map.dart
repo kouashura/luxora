@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_map_cancellable_tile_provider/flutter_map_cancellable_tile_provider.dart';
+
 import 'package:latlong2/latlong.dart';
 
 import '../../foundations/colors/luxora_colors.dart';
@@ -48,13 +48,13 @@ class LuxoraMap extends StatelessWidget {
     switch (style) {
       case LuxoraMapStyle.voyager:
         // Style clair, rues visibles, proche de Google Maps
-        return 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png';
+        return 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
       case LuxoraMapStyle.positron:
         // Style gris clair minimaliste
-        return 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png';
+        return 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png';
       case LuxoraMapStyle.dark:
         // Style sombre signature LUXORA
-        return 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png';
+        return 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
     }
   }
 
@@ -77,14 +77,11 @@ class LuxoraMap extends StatelessWidget {
           urlTemplate: _tileUrl,
           subdomains: const ['a', 'b', 'c', 'd'],
           userAgentPackageName: 'com.luxora.luxora',
-          tileProvider: CancellableNetworkTileProvider(),
-          maxZoom: 20,
+          tileProvider: NetworkTileProvider(),
+          maxZoom: 19,
         ),
-
         if (polylines.isNotEmpty) PolylineLayer(polylines: polylines),
-
         if (markers.isNotEmpty) MarkerLayer(markers: markers),
-
         if (showAttribution)
           RichAttributionWidget(
             alignment: AttributionAlignment.bottomLeft,
@@ -126,9 +123,8 @@ class LuxoraMapMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = isPrimary
-        ? LuxoraColors.champagne
-        : LuxoraColors.textPrimary;
+    final accent =
+        isPrimary ? LuxoraColors.champagne : LuxoraColors.textPrimary;
 
     return Container(
       width: size,

@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
-/// Service pour les actions post-course : paiement, notation.
+/// Service pour les actions booking : paiement, notation, attente.
 class BookingActionsService {
   BookingActionsService(this._firestore);
 
@@ -41,6 +41,24 @@ class BookingActionsService {
       }
     } catch (e) {
       debugPrint('❌ rateDriver error: $e');
+      rethrow;
+    }
+  }
+
+  /// Démarre le compte de temps d'attente.
+  /// Appelé quand le client clique sur "OK, je suis là".
+  Future<void> startWaiting(String bookingId) async {
+    try {
+      await _firestore.collection('bookings').doc(bookingId).update({
+        'waitingStartedAt': FieldValue.serverTimestamp(),
+        'status': 'waiting',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (kDebugMode) {
+        debugPrint('✅ Booking $bookingId : attente démarrée');
+      }
+    } catch (e) {
+      debugPrint('❌ startWaiting error: $e');
       rethrow;
     }
   }

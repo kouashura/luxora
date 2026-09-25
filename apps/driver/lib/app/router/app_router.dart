@@ -11,7 +11,6 @@ import '../../features_driver/driver_auth/presentation/pages/driver_phone_page.d
 import '../../features_driver/driver_auth/presentation/pages/driver_welcome_page.dart';
 import '../../features_driver/driver_home/presentation/pages/driver_home_page.dart';
 import '../../features_driver/active_ride/presentation/pages/active_ride_page.dart';
-import '../../features_driver/active_ride/domain/entities/active_ride.dart';
 import '../../features_driver/active_ride/presentation/pages/ride_completed_page.dart';
 import '../../features_driver/driver_profile/presentation/pages/driver_documents_page.dart';
 import '../../features_driver/driver_profile/presentation/pages/driver_edit_profile_page.dart';
@@ -73,11 +72,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: RouteNames.rideCompleted,
         name: 'rideCompleted',
         builder: (context, state) {
-          final extra = state.extra;
-          if (extra is! ActiveRide) {
+          final bookingId = state.uri.queryParameters['bookingId'];
+          if (bookingId == null || bookingId.isEmpty) {
             return const SizedBox.shrink();
           }
-          return RideCompletedPage(ride: extra);
+          return RideCompletedPage(bookingId: bookingId);
         },
       ),
 

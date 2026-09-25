@@ -39,7 +39,8 @@ class _ActiveRidePageState extends ConsumerState<ActiveRidePage> {
         // Navigue vers l'écran de fin (plein écran)
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          context.push(RouteNames.rideCompleted, extra: ride);
+          context
+              .push('${RouteNames.rideCompleted}?bookingId=${ride.bookingId}');
         });
       },
     );
