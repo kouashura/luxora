@@ -15,6 +15,7 @@ import 'app/splash/luxora_splash_screen.dart';
 import 'core/di/injection_container.dart' as di;
 import 'core/firebase/anonymous_auth_helper.dart';
 import 'core/firebase/messaging_service.dart';
+import 'core/services/local_notification_service.dart';
 import 'firebase_options.dart';
 
 const String _supabaseUrl = String.fromEnvironment(
@@ -63,7 +64,6 @@ Future<void> bootstrap() async {
 
   // Active la collecte Analytics (obligatoire en debug pour DebugView)
   await FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(true);
-
 
   // ─── Firebase Auth anonyme ───────────────────────────────
   if (kDebugMode) {
@@ -119,6 +119,9 @@ Future<void> bootstrap() async {
   // ─── FCM ─────────────────────────────────────────────────
   final messagingService = MessagingService();
   await messagingService.initialize();
+
+  // ─── Notifications locales ───────────────────────────────
+  await LocalNotificationService.instance.initialize();
 
   // ─── DI ──────────────────────────────────────────────────
   await di.init();

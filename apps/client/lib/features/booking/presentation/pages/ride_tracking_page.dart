@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../../../../app/router/route_names.dart';
 import '../../../../core/services/alert_service.dart';
+import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/routing_service.dart';
 import '../../../../design_system/components/buttons/luxora_ghost_button.dart';
 import '../../../../design_system/components/buttons/luxora_primary_button.dart';
@@ -91,13 +92,13 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
 
         // 🔔 Placeholders pour les Blocs 2 et 3
         if (nextStatus == 'accepted') {
-          debugPrint('🔔 Status: accepted');
+          _notifyAccepted();
         }
         if (nextStatus == 'driver_arriving') {
-          debugPrint('🔔 Status: driver_arriving');
+          _notifyDriverArriving();
         }
         if (nextStatus == 'arrived') {
-          _playArrivalAlert(ref);
+          _notifyArrived(ref);
         }
         if (nextStatus == 'in_progress') {
           debugPrint('🚗 Status: in_progress');
@@ -518,6 +519,31 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
     return name[0].toUpperCase();
+  }
+
+  void _notifyAccepted() {
+    LocalNotificationService.instance.showSilent(
+      id: 1,
+      title: 'Chauffeur en route',
+      body: 'Votre chauffeur arrive bientôt.',
+    );
+  }
+
+  void _notifyDriverArriving() {
+    LocalNotificationService.instance.showSilent(
+      id: 2,
+      title: 'Votre chauffeur arrive',
+      body: 'Il sera là dans quelques instants.',
+    );
+  }
+
+  void _notifyArrived(WidgetRef ref) {
+    LocalNotificationService.instance.showWithSound(
+      id: 3,
+      title: 'Votre chauffeur est là',
+      body: 'Rendez-vous au point de départ.',
+    );
+    _playArrivalAlert(ref);
   }
 
   void _playArrivalAlert(WidgetRef ref) {
