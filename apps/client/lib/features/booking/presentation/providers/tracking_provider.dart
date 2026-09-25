@@ -3,6 +3,8 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'booking_provider.dart';
+
 /// État du tracking d'une course active.
 class BookingTrackingState extends Equatable {
   const BookingTrackingState({
@@ -45,7 +47,7 @@ class BookingTrackingState extends Equatable {
   String get statusLabel {
     switch (status) {
       case 'pending':
-        return 'Recherche d\'un chauffeur';
+        return "Recherche d'un chauffeur";
       case 'accepted':
         return 'Chauffeur en route';
       case 'driver_arriving':
@@ -64,49 +66,71 @@ class BookingTrackingState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [bookingId, status, driverPosition];
+  List<Object?> get props => [
+        bookingId,
+        status,
+        driverId,
+        driverPosition,
+        finalPrice,
+      ];
 }
 
-/// Provider du tracking temps réel d'un booking.
-final bookingTrackingProvider = StreamProvider.autoDispose
-    .family<BookingTrackingState?, String>((ref, bookingId) {
+/// Mappe un DocumentSnapshot Firestore vers BookingTrackingState.
+BookingTrackingState? _mapBookingSnap(
+  DocumentSnapshot<Map<String, dynamic>> snap,
+) {
+  if (!snap.exists) return null;
+  final data = snap.data() ?? {};
+
+  final locationData = data['driverLocation'];
+  LatLng? driverPos;
+  if (locationData is GeoPoint) {
+    driverPos = LatLng(locationData.latitude, locationData.longitude);
+  } else if (locationData is Map) {
+    final lat = (locationData['latitude'] as num?)?.toDouble();
+    final lng = (locationData['longitude'] as num?)?.toDouble();
+    if (lat != null && lng != null) {
+      driverPos = LatLng(lat, lng);
+    }
+  }
+
+  return BookingTrackingState(
+    bookingId: snap.id,
+    status: data['status'] as String? ?? 'pending',
+    driverId: data['driverId'] as String?,
+    driverName: data['driverName'] as String?,
+    driverPhone: data['driverPhone'] as String?,
+    driverVehicle: data['driverVehicle'] as String?,
+    driverRating: (data['driverRating'] as num?)?.toDouble(),
+    driverPosition: driverPos,
+    estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble(),
+    finalPrice: (data['finalPrice'] as num?)?.toDouble(),
+    distanceKm: (data['distanceKm'] as num?)?.toDouble(),
+    durationMin: (data['durationMin'] as num?)?.toInt(),
+    updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
+  );
+}
+
+/// Stream Firestore pour un booking donné.
+Stream<BookingTrackingState?> _bookingStream(String bookingId) {
   return FirebaseFirestore.instance
       .collection('bookings')
       .doc(bookingId)
       .snapshots()
-      .map((snap) {
-    if (!snap.exists) return null;
-    final data = snap.data() ?? {};
+      .map(_mapBookingSnap);
+}
 
-    final locationData = data['driverLocation'];
-    LatLng? driverPos;
-    if (locationData is GeoPoint) {
-      driverPos = LatLng(
-        locationData.latitude,
-        locationData.longitude,
-      );
-    } else if (locationData is Map) {
-      final lat = (locationData['latitude'] as num?)?.toDouble();
-      final lng = (locationData['longitude'] as num?)?.toDouble();
-      if (lat != null && lng != null) {
-        driverPos = LatLng(lat, lng);
-      }
-    }
+/// Provider du tracking temps réel d'un booking donné.
+final bookingTrackingProvider = StreamProvider.autoDispose
+    .family<BookingTrackingState?, String>((ref, bookingId) {
+  return _bookingStream(bookingId);
+});
 
-    return BookingTrackingState(
-      bookingId: snap.id,
-      status: data['status'] as String? ?? 'pending',
-      driverId: data['driverId'] as String?,
-      driverName: data['driverName'] as String?,
-      driverPhone: data['driverPhone'] as String?,
-      driverVehicle: data['driverVehicle'] as String?,
-      driverRating: (data['driverRating'] as num?)?.toDouble(),
-      driverPosition: driverPos,
-      estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble(),
-      finalPrice: (data['finalPrice'] as num?)?.toDouble(),
-      distanceKm: (data['distanceKm'] as num?)?.toDouble(),
-      durationMin: (data['durationMin'] as num?)?.toInt(),
-      updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
-    );
-  });
+/// Provider qui écoute le booking COURANT (ou null si aucun).
+/// Utilise ce provider dans l'UI — il gère le cas bookingId == null.
+final currentBookingTrackingProvider =
+    StreamProvider.autoDispose<BookingTrackingState?>((ref) {
+  final bookingId = ref.watch(bookingProvider.select((s) => s.bookingId));
+  if (bookingId == null) return Stream.value(null);
+  return _bookingStream(bookingId);
 });
