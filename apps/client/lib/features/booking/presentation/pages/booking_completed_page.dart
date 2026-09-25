@@ -10,14 +10,75 @@ import '../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
 import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../design_system/layouts/luxora_scaffold.dart';
+import '../../data/services/booking_actions_provider.dart';
 import '../providers/booking_provider.dart';
 import '../providers/tracking_provider.dart';
 
-class BookingCompletedPage extends ConsumerWidget {
+class BookingCompletedPage extends ConsumerStatefulWidget {
   const BookingCompletedPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BookingCompletedPage> createState() =>
+      _BookingCompletedPageState();
+}
+
+class _BookingCompletedPageState extends ConsumerState<BookingCompletedPage> {
+  bool _isPaying = false;
+  bool _isPaid = false;
+  int _rating = 0;
+  bool _isRating = false;
+  bool _ratingDone = false;
+
+  Future<void> _handlePay(String bookingId) async {
+    setState(() => _isPaying = true);
+    try {
+      await ref.read(bookingActionsServiceProvider).markAsPaid(bookingId);
+      if (!mounted) return;
+      setState(() {
+        _isPaid = true;
+        _isPaying = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Paiement confirmé ✅')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isPaying = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erreur paiement : $e')),
+      );
+    }
+  }
+
+  Future<void> _handleRate(String bookingId, int stars) async {
+    setState(() {
+      _rating = stars;
+      _isRating = true;
+    });
+    try {
+      await ref.read(bookingActionsServiceProvider).rateDriver(
+            bookingId: bookingId,
+            stars: stars,
+          );
+      if (!mounted) return;
+      setState(() {
+        _isRating = false;
+        _ratingDone = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Merci pour votre note ⭐')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isRating = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erreur note : $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final bookingState = ref.watch(bookingProvider);
     final bookingId = bookingState.bookingId;
 
@@ -26,8 +87,7 @@ class BookingCompletedPage extends ConsumerWidget {
         : const AsyncValue<BookingTrackingState?>.data(null);
     final tracking = trackingAsync.valueOrNull;
 
-    final finalPrice =
-        tracking?.finalPrice ?? tracking?.estimatedPrice ?? 0.0;
+    final finalPrice = tracking?.finalPrice ?? tracking?.estimatedPrice ?? 0.0;
 
     return LuxoraScaffold(
       scrollable: false,
@@ -70,8 +130,7 @@ class BookingCompletedPage extends ConsumerWidget {
 
               Text(
                 'Course\nterminée.',
-                style: LuxoraTextStyles.displayMedium
-                    .copyWith(fontSize: 32),
+                style: LuxoraTextStyles.displayMedium.copyWith(fontSize: 32),
                 textAlign: TextAlign.center,
               ),
 
@@ -115,16 +174,59 @@ class BookingCompletedPage extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      'Payé en espèces',
-                      style: LuxoraTextStyles.bodySmall.copyWith(
-                        fontSize: 11,
-                        color: LuxoraColors.textTertiary,
+                    if (_isPaid)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 14,
+                            color: LuxoraColors.success,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Payé',
+                            style: LuxoraTextStyles.bodySmall.copyWith(
+                              fontSize: 11,
+                              color: LuxoraColors.success,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        'En attente de paiement',
+                        style: LuxoraTextStyles.bodySmall.copyWith(
+                          fontSize: 11,
+                          color: LuxoraColors.textTertiary,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
+
+              const SizedBox(height: LuxoraSpacing.lg),
+
+              // ─── Bouton Payer ────────────────────────
+              if (bookingId != null && !_isPaid)
+                LuxoraPrimaryButton(
+                  label: _isPaying ? 'Paiement en cours…' : 'Payer maintenant',
+                  icon: Icons.payment_rounded,
+                  onPressed: _isPaying ? null : () => _handlePay(bookingId),
+                ),
+
+              if (_isPaid) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    'Paiement confirmé ✅',
+                    style: LuxoraTextStyles.bodySmall.copyWith(
+                      color: LuxoraColors.success,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
 
               const SizedBox(height: LuxoraSpacing.lg),
 
@@ -176,6 +278,76 @@ class BookingCompletedPage extends ConsumerWidget {
                   ],
                 ),
               ),
+
+              const SizedBox(height: LuxoraSpacing.lg),
+
+              // ─── Note chauffeur (si payé) ────────────
+              if (_isPaid && bookingId != null && !_ratingDone)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: LuxoraColors.graphite,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        'Notez votre chauffeur',
+                        style:
+                            LuxoraTextStyles.titleMedium.copyWith(fontSize: 16),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Optionnel — vous pouvez passer',
+                        style: LuxoraTextStyles.bodySmall.copyWith(
+                          fontSize: 11,
+                          color: LuxoraColors.textTertiary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(5, (i) {
+                          final star = i + 1;
+                          return IconButton(
+                            onPressed: _isRating
+                                ? null
+                                : () => _handleRate(bookingId, star),
+                            icon: Icon(
+                              star <= _rating
+                                  ? Icons.star_rounded
+                                  : Icons.star_outline_rounded,
+                              size: 32,
+                              color: star <= _rating
+                                  ? LuxoraColors.champagne
+                                  : LuxoraColors.textTertiary,
+                            ),
+                          );
+                        }),
+                      ),
+                      if (_rating > 0)
+                        TextButton(
+                          onPressed: () {
+                            setState(() => _ratingDone = true);
+                          },
+                          child: const Text('Passer'),
+                        ),
+                    ],
+                  ),
+                ),
+
+              if (_ratingDone) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    'Merci pour votre note ⭐',
+                    style: LuxoraTextStyles.bodySmall.copyWith(
+                      color: LuxoraColors.champagne,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
 
               const SizedBox(height: LuxoraSpacing.xl),
 
