@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,6 +11,8 @@ import '../../features_driver/driver_auth/presentation/pages/driver_phone_page.d
 import '../../features_driver/driver_auth/presentation/pages/driver_welcome_page.dart';
 import '../../features_driver/driver_home/presentation/pages/driver_home_page.dart';
 import '../../features_driver/active_ride/presentation/pages/active_ride_page.dart';
+import '../../features_driver/active_ride/domain/entities/active_ride.dart';
+import '../../features_driver/active_ride/presentation/pages/ride_completed_page.dart';
 import '../../features_driver/driver_profile/presentation/pages/driver_documents_page.dart';
 import '../../features_driver/driver_profile/presentation/pages/driver_edit_profile_page.dart';
 import '../../features_driver/driver_profile/presentation/pages/driver_language_page.dart';
@@ -23,9 +26,6 @@ import '../../features_driver/support/presentation/pages/support_chat_page.dart'
 import '../../features_driver/driver_profile/presentation/pages/driver_vehicle_page.dart';
 import '../../features_driver/wallet/presentation/pages/recharge_page.dart';
 import '../../features_driver/wallet/presentation/pages/wallet_page.dart';
-import '../../features_driver/earnings/presentation/pages/earnings_history_page.dart';
-import '../../features_driver/earnings/presentation/pages/payout_methods_page.dart';
-import '../../features_driver/earnings/presentation/pages/payout_page.dart';
 import 'route_names.dart';
 import 'shell/driver_shell.dart';
 
@@ -66,6 +66,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: RouteNames.driverPending,
         name: 'driverPending',
         builder: (_, __) => const DriverPendingPage(),
+      ),
+
+      // Écran de fin de course (plein écran, hors shell)
+      GoRoute(
+        path: RouteNames.rideCompleted,
+        name: 'rideCompleted',
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is! ActiveRide) {
+            return const SizedBox.shrink();
+          }
+          return RideCompletedPage(ride: extra);
+        },
       ),
 
       // Shell

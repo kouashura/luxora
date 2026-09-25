@@ -18,6 +18,7 @@ class ActiveRideRepository {
           'driver_arriving',
           'arrived',
           'in_progress',
+          'completed',
         ])
         .limit(1)
         .snapshots()
