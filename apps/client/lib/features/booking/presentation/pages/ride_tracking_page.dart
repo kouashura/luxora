@@ -82,7 +82,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
   Widget build(BuildContext context) {
     final bookingState = ref.watch(bookingProvider);
 
-    // ✅ Écoute inconditionnelle du booking courant (ou null)
+    // ── Écoute statuts + notifications + sonnerie ──
     ref.listen<AsyncValue<BookingTrackingState?>>(
       currentBookingTrackingProvider,
       (prev, next) {
@@ -90,21 +90,10 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         final nextStatus = next.valueOrNull?.status;
         if (prevStatus == nextStatus) return;
 
-        // 🔔 Placeholders pour les Blocs 2 et 3
-        if (nextStatus == 'accepted') {
-          _notifyAccepted();
-        }
-        if (nextStatus == 'driver_arriving') {
-          _notifyDriverArriving();
-        }
-        if (nextStatus == 'arrived') {
-          _notifyArrived(ref);
-        }
-        if (nextStatus == 'in_progress') {
-          debugPrint('🚗 Status: in_progress');
-        }
+        if (nextStatus == 'accepted') _notifyAccepted();
+        if (nextStatus == 'driver_arriving') _notifyDriverArriving();
+        if (nextStatus == 'arrived') _notifyArrived(ref);
 
-        // ⚠️ Gestion annulation côté chauffeur
         if (nextStatus == 'cancelled' && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -116,22 +105,23 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
           return;
         }
 
-        // ✅ Navigation vers l'écran de fin
         if (nextStatus == 'completed' && context.mounted) {
           context.push(RouteNames.bookingCompleted);
         }
       },
     );
 
-    // ✅ Auto-follow du chauffeur quand sa position change
+    // ── Auto-follow chauffeur ──
     ref.listen<AsyncValue<BookingTrackingState?>>(
       currentBookingTrackingProvider,
       (prev, next) {
-        if (!_autoFollow) return;
         final newPos = next.valueOrNull?.driverPosition;
         final oldPos = prev?.valueOrNull?.driverPosition;
+
         if (newPos != null && newPos != oldPos) {
-          _mapController.move(newPos, _mapController.camera.zoom);
+          if (_autoFollow) {
+            _mapController.move(newPos, _mapController.camera.zoom);
+          }
         }
       },
     );
@@ -229,30 +219,9 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                     if (driverPos != null)
                       Marker(
                         point: driverPos,
-                        width: 52,
-                        height: 52,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: LuxoraColors.obsidian,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: LuxoraColors.champagne,
-                              width: 2.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: LuxoraColors.champagne.withOpacity(0.4),
-                                blurRadius: 16,
-                                spreadRadius: 1,
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.directions_car_filled_rounded,
-                            size: 24,
-                            color: LuxoraColors.champagne,
-                          ),
-                        ),
+                        width: 80,
+                        height: 80,
+                        child: const DriverMarker(),
                       ),
                   ],
                   polylines: routePoints.length >= 2
@@ -491,6 +460,31 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
     );
   }
 
+  void _notifyAccepted() {
+    LocalNotificationService.instance.showSilent(
+      id: 1,
+      title: 'Chauffeur en route',
+      body: 'Votre chauffeur arrive bientôt.',
+    );
+  }
+
+  void _notifyDriverArriving() {
+    LocalNotificationService.instance.showSilent(
+      id: 2,
+      title: 'Votre chauffeur arrive',
+      body: 'Il sera là dans quelques instants.',
+    );
+  }
+
+  void _notifyArrived(WidgetRef ref) {
+    LocalNotificationService.instance.showWithSound(
+      id: 3,
+      title: 'Votre chauffeur est là',
+      body: 'Rendez-vous au point de départ.',
+    );
+    ref.read(_alertServiceProvider).playArrivalAlert();
+  }
+
   String _titleFor(String status) {
     switch (status) {
       case 'pending':
@@ -519,35 +513,6 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
     return name[0].toUpperCase();
-  }
-
-  void _notifyAccepted() {
-    LocalNotificationService.instance.showSilent(
-      id: 1,
-      title: 'Chauffeur en route',
-      body: 'Votre chauffeur arrive bientôt.',
-    );
-  }
-
-  void _notifyDriverArriving() {
-    LocalNotificationService.instance.showSilent(
-      id: 2,
-      title: 'Votre chauffeur arrive',
-      body: 'Il sera là dans quelques instants.',
-    );
-  }
-
-  void _notifyArrived(WidgetRef ref) {
-    LocalNotificationService.instance.showWithSound(
-      id: 3,
-      title: 'Votre chauffeur est là',
-      body: 'Rendez-vous au point de départ.',
-    );
-    _playArrivalAlert(ref);
-  }
-
-  void _playArrivalAlert(WidgetRef ref) {
-    ref.read(_alertServiceProvider).playArrivalAlert();
   }
 
   Future<void> _confirmCancel(
@@ -582,6 +547,92 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
   }
 }
 
+// ─── Marker chauffeur avec halo pulsant ──────────────────
+class DriverMarker extends StatefulWidget {
+  const DriverMarker({super.key});
+
+  @override
+  State<DriverMarker> createState() => _DriverMarkerState();
+}
+
+class _DriverMarkerState extends State<DriverMarker>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final scale = 1.0 + _controller.value * 0.5;
+        final opacity = 1.0 - _controller.value;
+
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            // Halo pulsant
+            Transform.scale(
+              scale: scale,
+              child: Opacity(
+                opacity: opacity * 0.5,
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: LuxoraColors.champagne.withOpacity(0.4),
+                  ),
+                ),
+              ),
+            ),
+            // Marker
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: LuxoraColors.obsidian,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: LuxoraColors.champagne,
+                  width: 2.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: LuxoraColors.champagne.withOpacity(0.4),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.directions_car_filled_rounded,
+                size: 24,
+                color: LuxoraColors.champagne,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ─── Bannière statut ──────────────────────────────────────
 class _StatusBanner extends StatelessWidget {
   const _StatusBanner({
     required this.status,
