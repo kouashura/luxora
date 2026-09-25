@@ -3,6 +3,7 @@ import 'dart:developer' as dev;
 
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -18,19 +19,15 @@ import 'core/firebase/messaging_service.dart';
 import 'core/services/local_notification_service.dart';
 import 'firebase_options.dart';
 
-const String _supabaseUrl = String.fromEnvironment(
-  'SUPABASE_URL',
-  defaultValue: 'https://iryohmzcgibgbeacmznq.supabase.co',
-);
+final String _supabaseUrl = dotenv.env['SUPABASE_URL'] ?? '';
 
-const String _supabaseAnonKey = String.fromEnvironment(
-  'SUPABASE_ANON_KEY',
-  defaultValue:
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlyeW9obXpjZ2liZ2JlYWNtem5xIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk4NDI3MDUsImV4cCI6MjEwNTQxODcwNX0.AL4Mw7ZbgYfC5hXLxKvjfEt2O8vSGsBWiJhLgGraU2M',
-);
+final String _supabaseAnonKey = dotenv.env['SUPABASE_ANON_KEY'] ?? '';
 
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // ─── Chargement .env ────────────────────────────────
+  await dotenv.load(fileName: '.env');
 
   // ─── Splash immédiat ─────────────────────────────────────
   runApp(
