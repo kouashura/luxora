@@ -87,7 +87,10 @@ class _BookingCompletedPageState extends ConsumerState<BookingCompletedPage> {
         : const AsyncValue<BookingTrackingState?>.data(null);
     final tracking = trackingAsync.valueOrNull;
 
-    final finalPrice = tracking?.finalPrice ?? tracking?.estimatedPrice ?? 0.0;
+    final estimated = tracking?.estimatedPrice ?? 0.0;
+    final waitingCost = tracking?.waitingCost ?? 0.0;
+    final waitingMin = tracking?.waitingMinutes ?? 0;
+    final finalPrice = tracking?.finalPrice ?? (estimated + waitingCost);
 
     return LuxoraScaffold(
       scrollable: false,
@@ -239,32 +242,77 @@ class _BookingCompletedPageState extends ConsumerState<BookingCompletedPage> {
                 ),
                 child: Column(
                   children: [
+                    // ─ Prix course ─
+                    _DetailRow(
+                      label: 'Prix course',
+                      value: '${estimated.toStringAsFixed(0)} F',
+                    ),
+
+                    // ─ Attente (si applicable) ─
+                    if (waitingCost > 0) ...[
+                      const Divider(
+                        color: LuxoraColors.divider,
+                        height: 24,
+                      ),
+                      _DetailRow(
+                        label: 'Attente ($waitingMin min)',
+                        value: '+ ${waitingCost.toStringAsFixed(0)} F',
+                        valueColor: LuxoraColors.champagne,
+                      ),
+                    ],
+
+                    const Divider(
+                      color: LuxoraColors.divider,
+                      height: 24,
+                    ),
+
+                    // ─ Total ─
+                    _DetailRow(
+                      label: 'Total',
+                      value: '${finalPrice.toStringAsFixed(0)} F',
+                      valueColor: LuxoraColors.champagne,
+                    ),
+
+                    const Divider(
+                      color: LuxoraColors.divider,
+                      height: 24,
+                    ),
+
+                    // ─ Trajet ─
                     _DetailRow(
                       label: 'Trajet',
                       value: tracking?.distanceKm != null
                           ? '${tracking!.distanceKm!.toStringAsFixed(1)} km'
                           : '—',
                     ),
+
                     const Divider(
                       color: LuxoraColors.divider,
                       height: 24,
                     ),
+
+                    // ─ Durée ─
                     _DetailRow(
                       label: 'Durée',
                       value: tracking?.durationMin != null
                           ? '${tracking!.durationMin} min'
                           : '—',
                     ),
+
                     const Divider(
                       color: LuxoraColors.divider,
                       height: 24,
                     ),
+
+                    // ─ Date ─
                     _DetailRow(
                       label: 'Date',
                       value: DateFormat('dd MMM yyyy · HH:mm', 'fr').format(
                         tracking?.updatedAt ?? DateTime.now(),
                       ),
                     ),
+
+                    // ─ Chauffeur ─
                     if (tracking?.driverName != null) ...[
                       const Divider(
                         color: LuxoraColors.divider,
@@ -371,10 +419,15 @@ class _BookingCompletedPageState extends ConsumerState<BookingCompletedPage> {
 }
 
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
+  const _DetailRow({
+    required this.label,
+    required this.value,
+    this.valueColor,
+  });
 
   final String label;
   final String value;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -390,7 +443,10 @@ class _DetailRow extends StatelessWidget {
         const Spacer(),
         Text(
           value,
-          style: LuxoraTextStyles.labelLarge.copyWith(fontSize: 13),
+          style: LuxoraTextStyles.labelLarge.copyWith(
+            fontSize: 13,
+            color: valueColor,
+          ),
         ),
       ],
     );

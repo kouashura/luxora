@@ -17,15 +17,16 @@ class ActiveRideRepository {
           'accepted',
           'driver_arriving',
           'arrived',
+          'waiting',
           'in_progress',
           'completed',
         ])
         .limit(1)
         .snapshots()
         .map((snap) {
-      if (snap.docs.isEmpty) return null;
-      return _fromDoc(snap.docs.first);
-    });
+          if (snap.docs.isEmpty) return null;
+          return _fromDoc(snap.docs.first);
+        });
   }
 
   /// Accepte une course et initialise la position du chauffeur.
@@ -58,20 +59,35 @@ class ActiveRideRepository {
   }
 
   Future<void> completeRide(String bookingId) async {
-    // Récupère le booking pour calculer la commission
-    final snap =
-        await _firestore.collection('bookings').doc(bookingId).get();
+    // Récupère le booking pour calculer commission + attente
+    final snap = await _firestore.collection('bookings').doc(bookingId).get();
     final data = snap.data() ?? {};
 
     final driverId = data['driverId'] as String?;
     final price = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
     final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
-    final commission = price * rate;
+
+    // Calcul attente
+    final waitingStartedAt = (data['waitingStartedAt'] as Timestamp?)?.toDate();
+    int waitingMinutes = 0;
+    double waitingCost = 0;
+
+    if (waitingStartedAt != null) {
+      waitingMinutes = DateTime.now().difference(waitingStartedAt).inMinutes;
+      final billed = (waitingMinutes - 3).clamp(0, 9999);
+      waitingCost = billed * 500.0;
+    }
+
+    final finalPrice = price + waitingCost;
+    final commission = finalPrice * rate;
 
     // Met à jour le booking
     await _firestore.collection('bookings').doc(bookingId).update({
       'status': 'completed',
       'completedAt': FieldValue.serverTimestamp(),
+      'waitingMinutes': waitingMinutes,
+      'waitingCost': waitingCost,
+      'finalPrice': finalPrice,
     });
 
     // Débite la commission du portefeuille
@@ -92,6 +108,8 @@ class ActiveRideRepository {
         return 'driver_arriving';
       case ActiveRideStatus.arrived:
         return 'arrived';
+      case ActiveRideStatus.waiting:
+        return 'waiting';
       case ActiveRideStatus.inProgress:
         return 'in_progress';
       case ActiveRideStatus.completed:
@@ -107,6 +125,8 @@ class ActiveRideRepository {
         return ActiveRideStatus.driverArriving;
       case 'arrived':
         return ActiveRideStatus.arrived;
+      case 'waiting':
+        return ActiveRideStatus.waiting;
       case 'in_progress':
         return ActiveRideStatus.inProgress;
       case 'completed':
@@ -129,12 +149,15 @@ class ActiveRideRepository {
       destinationAddress: data['destinationAddress'] as String? ??
           data['destination'] as String? ??
           'Destination inconnue',
-      estimatedPrice:
-          (data['estimatedPrice'] as num?)?.toDouble() ?? 0.0,
+      estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble() ?? 0.0,
       status: _statusFromFirestore(data['status'] as String?),
       distanceKm: (data['distanceKm'] as num?)?.toDouble(),
       durationMin: (data['durationMin'] as num?)?.toInt(),
       acceptedAt: (data['acceptedAt'] as Timestamp?)?.toDate(),
+      waitingStartedAt: (data['waitingStartedAt'] as Timestamp?)?.toDate(),
+      waitingMinutes: (data['waitingMinutes'] as num?)?.toInt(),
+      waitingCost: (data['waitingCost'] as num?)?.toDouble(),
+      finalPrice: (data['finalPrice'] as num?)?.toDouble(),
     );
   }
 }

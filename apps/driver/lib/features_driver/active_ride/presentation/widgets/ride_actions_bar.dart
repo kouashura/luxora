@@ -68,6 +68,17 @@ class RideActionsBar extends ConsumerWidget {
           },
         );
 
+      case ActiveRideStatus.waiting:
+        return LuxoraPrimaryButton(
+          label: 'Démarrer la course',
+          icon: Icons.play_arrow_rounded,
+          onPressed: () async {
+            await ref.read(rideFlowProvider.notifier).updateStatus(
+                  bookingId: ride.bookingId,
+                  status: ActiveRideStatus.inProgress,
+                );
+          },
+        );
       case ActiveRideStatus.inProgress:
         return LuxoraPrimaryButton(
           label: 'Terminer la course',
