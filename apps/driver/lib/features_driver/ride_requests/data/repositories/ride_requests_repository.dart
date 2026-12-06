@@ -93,6 +93,9 @@ class RideRequestsRepository {
       clientName: data['clientName'] as String?,
       quotedPrice: (data['quotedPrice'] as num?)?.toDouble(),
       offerPercent: (data['offerPercent'] as num?)?.toInt(),
+      declinedBy: ((data['declinedBy'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
       commissionRate: (data['commissionRate'] as num?)?.toDouble() ?? 0.2,
     );
   }

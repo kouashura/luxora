@@ -15,6 +15,7 @@ class RideRequest extends Equatable {
     this.quotedPrice,
     this.offerPercent,
     this.commissionRate = 0.2,
+    this.declinedBy = const [],
   });
 
   final String bookingId;
@@ -29,6 +30,7 @@ class RideRequest extends Equatable {
   final String? clientName;
   final double? quotedPrice;
   final int? offerPercent;
+  final List<String> declinedBy;
   final double commissionRate;
 
   @override

@@ -24,6 +24,7 @@ import '../providers/ride_route_provider.dart';
 import '../widgets/ride_actions_bar.dart';
 import '../widgets/pause_widgets.dart';
 import '../widgets/cancel_widgets.dart';
+import '../../../../../core/services/providers/driver_location_providers.dart';
 
 const int _kWaitingRate = 500;
 const int _kFreeWaitingMinutes = 3;
@@ -64,6 +65,7 @@ class _ActiveRidePageState extends ConsumerState<ActiveRidePage> {
         if (prevRide.status != ActiveRideStatus.inProgress) {
           if (_hasNavigated) return;
           _hasNavigated = true;
+          ref.read(driverLocationServiceProvider).stopTracking();
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(

@@ -74,7 +74,9 @@ class CancelRideButton extends StatelessWidget {
                       : reason == 'client_absent'
                           ? 'Frais client possibles après '
                               '$kDriverMaxWaitMinutes min d\'attente.'
-                          : 'Aucun frais pour le client.',
+                          : kReassignReasons.contains(reason)
+                              ? 'La course sera proposée à un autre chauffeur.'
+                              : 'Aucun frais pour le client.',
                   style: const TextStyle(fontSize: 12),
                 ),
               ],
@@ -96,14 +98,42 @@ class CancelRideButton extends StatelessWidget {
     if (ok != true) return;
 
     try {
-      await ref.update({
-        'status': 'cancelled',
-        'cancelledBy': 'driver',
-        'cancelReason': reason,
-        'cancellationFee': feeFor(reason),
-        'cancelledAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      if (kReassignReasons.contains(reason)) {
+        final cur = await ref.get();
+        final driverId = cur.data()?['driverId'] as String?;
+        await ref.update({
+          'status': 'pending',
+          if (driverId != null)
+            'declinedBy': FieldValue.arrayUnion([driverId]),
+          'driverCancelCount': FieldValue.increment(1),
+          'lastDriverCancelReason': reason,
+          'lastDriverCancelledAt': FieldValue.serverTimestamp(),
+          'driverId': FieldValue.delete(),
+          'driverName': FieldValue.delete(),
+          'driverPhone': FieldValue.delete(),
+          'driverVehicle': FieldValue.delete(),
+          'driverPlate': FieldValue.delete(),
+          'driverRating': FieldValue.delete(),
+          'driverLocation': FieldValue.delete(),
+          'driverLocationUpdatedAt': FieldValue.delete(),
+          'acceptedAt': FieldValue.delete(),
+          'arrivedAt': FieldValue.delete(),
+          'waitingStartedAt': FieldValue.delete(),
+          'waitingEndedAt': FieldValue.delete(),
+          'pausedAt': FieldValue.delete(),
+          'pauseSeconds': FieldValue.delete(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await ref.update({
+          'status': 'cancelled',
+          'cancelledBy': 'driver',
+          'cancelReason': reason,
+          'cancellationFee': feeFor(reason),
+          'cancelledAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

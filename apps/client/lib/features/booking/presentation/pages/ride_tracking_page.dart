@@ -84,6 +84,27 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         final nextStatus = next.valueOrNull?.status;
         if (prevStatus == nextStatus) return;
 
+        if (nextStatus == 'pending' &&
+            (prevStatus == 'accepted' ||
+                prevStatus == 'driver_arriving' ||
+                prevStatus == 'arrived' ||
+                prevStatus == 'waiting')) {
+          if (mounted) setState(() => _isWaiting = false);
+          LocalNotificationService.instance.showSilent(
+            id: 6,
+            title: 'Nouveau chauffeur en cours',
+            body: "Votre chauffeur n'est plus disponible. Nous en cherchons un autre.",
+          );
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  "Votre chauffeur n'est plus disponible. Nous recherchons un autre chauffeur.",
+                ),
+              ),
+            );
+          }
+        }
         if (nextStatus == 'accepted') _notifyAccepted();
         if (nextStatus == 'driver_arriving') _notifyDriverArriving();
         if (nextStatus == 'arrived') _notifyArrived(ref);

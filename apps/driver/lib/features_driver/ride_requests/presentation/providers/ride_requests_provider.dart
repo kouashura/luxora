@@ -15,7 +15,13 @@ final rideRequestsRepositoryProvider =
 
 final pendingRideRequestsProvider =
     StreamProvider.autoDispose<List<RideRequest>>((ref) {
-  return ref.watch(rideRequestsRepositoryProvider).watchPendingRequests();
+  final uid = ref.watch(firebaseUidProvider);
+  return ref
+      .watch(rideRequestsRepositoryProvider)
+      .watchPendingRequests()
+      .map((list) => uid == null
+          ? list
+          : list.where((r) => !r.declinedBy.contains(uid)).toList());
 });
 
 @immutable
