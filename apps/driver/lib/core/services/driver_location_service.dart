@@ -31,9 +31,7 @@ class DriverLocationService {
       final ok = await ensurePermission();
       if (!ok) return null;
       return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
+        desiredAccuracy: LocationAccuracy.high,
       );
     } catch (_) {
       return null;

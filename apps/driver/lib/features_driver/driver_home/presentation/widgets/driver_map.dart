@@ -1,69 +1,86 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_map_cancellable_tile_provider/flutter_map_cancellable_tile_provider.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
 import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 
-class DriverMap extends StatelessWidget {
+class DriverMap extends StatefulWidget {
   const DriverMap({super.key, this.center, this.zoom = 15});
 
   final LatLng? center;
   final double zoom;
 
   @override
-  Widget build(BuildContext context) {
-    final mapCenter = center ?? const LatLng(5.3599517, -4.0082563);
+  State<DriverMap> createState() => _DriverMapState();
+}
 
+class _DriverMapState extends State<DriverMap> {
+  static const _fallback = LatLng(5.3599517, -4.0082563);
+
+  MapboxMap? _map;
+  CircleAnnotationManager? _circles;
+
+  Point _pt(LatLng l) =>
+      Point(coordinates: Position(l.longitude, l.latitude));
+
+  Future<void> _onMapCreated(MapboxMap map) async {
+    _map = map;
+    await map.gestures.updateSettings(
+      GesturesSettings(rotateEnabled: false, pitchEnabled: false),
+    );
+    await map.compass.updateSettings(CompassSettings(enabled: false));
+    await map.scaleBar.updateSettings(ScaleBarSettings(enabled: false));
+    _circles = await map.annotations.createCircleAnnotationManager();
+    await _syncMarker();
+  }
+
+  Future<void> _syncMarker() async {
+    final manager = _circles;
+    if (manager == null) return;
+    await manager.deleteAll();
+
+    final c = widget.center;
+    if (c == null) return;
+
+    await manager.create(
+      CircleAnnotationOptions(
+        geometry: _pt(c),
+        circleRadius: 10,
+        circleColor: LuxoraColors.champagne.value,
+        circleStrokeColor: LuxoraColors.obsidian.value,
+        circleStrokeWidth: 3,
+        circleBlur: 0.1,
+      ),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant DriverMap old) {
+    super.didUpdateWidget(old);
+    if (old.center != widget.center) {
+      _syncMarker();
+      final c = widget.center;
+      if (c != null) {
+        _map?.flyTo(
+          CameraOptions(center: _pt(c), zoom: widget.zoom),
+          MapAnimationOptions(duration: 800),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
-      child: FlutterMap(
-        options: MapOptions(
-          initialCenter: mapCenter,
-          initialZoom: zoom,
-          interactionOptions: const InteractionOptions(
-            flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-          ),
+      child: MapWidget(
+        key: const ValueKey('driverMap'),
+        styleUri: MapboxStyles.DARK,
+        cameraOptions: CameraOptions(
+          center: _pt(widget.center ?? _fallback),
+          zoom: widget.zoom,
         ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.luxora.driver',
-            tileProvider: CancellableNetworkTileProvider(),
-          ),
-          if (center != null)
-            MarkerLayer(
-              markers: [
-                Marker(
-                  point: center!,
-                  width: 40,
-                  height: 40,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: LuxoraColors.champagne,
-                      border: Border.all(
-                        color: LuxoraColors.obsidian,
-                        width: 3,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: LuxoraColors.champagne.withOpacity(0.4),
-                          blurRadius: 12,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.directions_car_rounded,
-                      size: 18,
-                      color: LuxoraColors.obsidian,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-        ],
+        onMapCreated: _onMapCreated,
       ),
     );
   }

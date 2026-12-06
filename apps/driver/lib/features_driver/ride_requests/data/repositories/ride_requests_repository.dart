@@ -38,6 +38,25 @@ class RideRequestsRepository {
       data['driverLocationUpdatedAt'] = FieldValue.serverTimestamp();
     }
 
+    // Infos du chauffeur copiees pour le client
+    try {
+      final d = await _firestore.collection('drivers').doc(driverId).get();
+      final m = d.data() ?? {};
+      final name =
+          '${m['firstName'] ?? ''} ${m['lastName'] ?? ''}'.trim();
+      if (name.isNotEmpty) data['driverName'] = name;
+      if ((m['phoneNumber'] ?? '').toString().isNotEmpty) {
+        data['driverPhone'] = m['phoneNumber'];
+      }
+      if ((m['vehicleModel'] ?? '').toString().isNotEmpty) {
+        data['driverVehicle'] = m['vehicleModel'];
+      }
+      if ((m['vehiclePlate'] ?? '').toString().isNotEmpty) {
+        data['driverPlate'] = m['vehiclePlate'];
+      }
+      if (m['rating'] is num) data['driverRating'] = m['rating'];
+    } catch (_) {}
+
     await _firestore.collection('bookings').doc(bookingId).set(
       data,
       SetOptions(merge: true),
@@ -72,6 +91,9 @@ class RideRequestsRepository {
       distanceKm: (data['distanceKm'] as num?)?.toDouble(),
       durationMin: (data['durationMin'] as num?)?.toInt(),
       clientName: data['clientName'] as String?,
+      quotedPrice: (data['quotedPrice'] as num?)?.toDouble(),
+      offerPercent: (data['offerPercent'] as num?)?.toInt(),
+      commissionRate: (data['commissionRate'] as num?)?.toDouble() ?? 0.2,
     );
   }
 }

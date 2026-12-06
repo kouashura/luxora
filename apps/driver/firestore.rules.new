@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Utilisateurs ────────────────────────────────
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      match /favorite_drivers/{driverId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+      match /documents/{docId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+      match /notifications/{notifId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+
+    // ─── Drivers ─────────────────────────────────────
+    match /drivers/{driverId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && request.auth.uid == driverId;
+
+      match /documents/{docId} {
+        allow read, write: if request.auth != null
+          && request.auth.uid == driverId;
+      }
+      match /walletTransactions/{txId} {
+        allow read, write: if request.auth != null
+          && request.auth.uid == driverId;
+      }
+      match /payouts/{payoutId} {
+        allow read, write: if request.auth != null
+          && request.auth.uid == driverId;
+      }
+    }
+
+    // ─── Bookings : champs d'argent figés à la création ──
+    match /bookings/{bookingId} {
+      allow read: if request.auth != null;
+
+      // Tolérance de 50 F : les offres sont arrondies à 100 F.
+      allow create: if request.auth != null
+        && request.resource.data.clientId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasAll(
+             ['quotedPrice', 'estimatedPrice', 'commissionRate'])
+        && request.resource.data.commissionRate == 0.2
+        && request.resource.data.quotedPrice > 0
+        && request.resource.data.estimatedPrice >=
+             request.resource.data.quotedPrice * 0.9 - 50
+        && request.resource.data.estimatedPrice <=
+             request.resource.data.quotedPrice * 1.3 + 50;
+
+      allow update: if request.auth != null
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+             'quotedPrice', 'offerPercent', 'estimatedPrice',
+             'commissionRate', 'clientId', 'pricingVersion',
+             'freePauseMinutes', 'pausePerMinute',
+             'freeWaitMinutes', 'waitPerMinute']);
+
+      allow delete: if request.auth != null
+        && resource.data.clientId == request.auth.uid;
+    }
+
+    // ─── Conversations ───────────────────────────────
+    match /conversations/{convId} {
+      allow read, write: if request.auth != null;
+      match /messages/{messageId} {
+        allow read, write: if request.auth != null;
+      }
+    }
+
+    // ─── Support : chat ──────────────────────────────
+    match /support_chats/{driverId} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == driverId;
+      match /messages/{messageId} {
+        allow read, write: if request.auth != null
+          && request.auth.uid == driverId;
+      }
+    }
+
+    // ─── Support : tickets ───────────────────────────
+    match /support_tickets/{ticketId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.driverId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ─── Notifications globales ──────────────────────
+    match /notifications/{notifId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+  }
+}

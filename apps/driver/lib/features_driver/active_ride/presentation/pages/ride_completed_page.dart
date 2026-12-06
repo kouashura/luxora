@@ -87,6 +87,8 @@ class RideCompletedPage extends ConsumerWidget {
           final distanceKm = (data['distanceKm'] as num?)?.toDouble();
           final durationMin = (data['durationMin'] as num?)?.toInt();
           final waitingMin = (data['waitingMinutes'] as num?)?.toInt() ?? 0;
+          final pauseCost = (data['pauseCost'] as num?)?.toDouble() ?? 0;
+          final pauseMin = ((data['pauseSeconds'] as num?)?.toInt() ?? 0) ~/ 60;
           final clientName = data['clientName'] as String?;
 
           final completedAt =
@@ -211,6 +213,17 @@ class RideCompletedPage extends ConsumerWidget {
                           color: LuxoraColors.divider,
                           height: 24,
                         ),
+                        if (pauseCost > 0) ...[
+                          _DetailRow(
+                            label: 'Pause ($pauseMin min)',
+                            value: '+ ${pauseCost.toStringAsFixed(0)} F',
+                            valueColor: LuxoraColors.champagne,
+                          ),
+                          const Divider(
+                            color: LuxoraColors.divider,
+                            height: 24,
+                          ),
+                        ],
                         _DetailRow(
                           label: 'Total',
                           value: '${finalPrice.toStringAsFixed(0)} F',

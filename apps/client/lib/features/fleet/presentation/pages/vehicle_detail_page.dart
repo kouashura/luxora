@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/services/pricing_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -149,10 +150,10 @@ class VehicleDetailPage extends ConsumerWidget {
                                 height: 1,
                               ),
                               VehicleSpecRow(
-                                icon: Icons.euro_rounded,
+                                icon: Icons.payments_rounded,
                                 label: 'Prix au km',
                                 value:
-                                    '${vehicle.pricePerKm.toStringAsFixed(2)} €',
+                                    PricingService().perKmLabel(vehicle.id),
                               ),
                             ],
                           ),
@@ -201,7 +202,7 @@ class VehicleDetailPage extends ConsumerWidget {
                 padding: const EdgeInsets.only(bottom: 16),
                 child: LuxoraPrimaryButton(
                   label:
-                      '${l10n.fleetBook} · à partir de ${vehicle.basePrice.toStringAsFixed(0)} €',
+                      '${l10n.fleetBook} · à partir de ${PricingService().startingLabel(vehicle.id)}',
                   icon: Icons.arrow_forward_rounded,
                   onPressed: () => context.go(RouteNames.destinationEntry),
                 ),

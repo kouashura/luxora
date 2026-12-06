@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
@@ -8,11 +9,19 @@ class RouteResult {
     required this.points,
     required this.distanceMeters,
     required this.durationSeconds,
+    this.congestion = const [],
   });
 
   final List<LatLng> points;
   final double distanceMeters;
   final double durationSeconds;
+
+  String get etaText {
+    final t = DateTime.now().add(Duration(seconds: durationSeconds.round()));
+    return '${t.hour.toString().padLeft(2, '0')}:'
+        '${t.minute.toString().padLeft(2, '0')}';
+  }
+  final List<String> congestion;
 
   String get distanceText {
     if (distanceMeters < 1000) return '${distanceMeters.round()} m';
@@ -33,8 +42,7 @@ class RoutingService {
 
   final http.Client _client;
 
-  static const _baseUrl = 'https://valhalla1.openstreetmap.de';
-  static const _userAgent = 'LUXORA/0.1 (contact@luxora.app)';
+  static const _token = String.fromEnvironment('MAPBOX_TOKEN');
 
   Future<RouteResult?> getRoute({
     required LatLng origin,
@@ -42,46 +50,34 @@ class RoutingService {
     String costing = 'auto',
   }) async {
     try {
-      final body = jsonEncode({
-        'locations': [
-          {'lat': origin.latitude, 'lon': origin.longitude},
-          {'lat': destination.latitude, 'lon': destination.longitude},
-        ],
-        'costing': costing,
-        'directions_options': {'units': 'kilometers'},
-      });
-
-      final response = await _client.post(
-        Uri.parse('$_baseUrl/route'),
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': _userAgent,
-        },
-        body: body,
-      );
-
-      if (response.statusCode != 200) return null;
-
+      final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'
+          '${origin.longitude},${origin.latitude};'
+          '${destination.longitude},${destination.latitude}'
+          '?geometries=polyline6&overview=full&annotations=congestion&access_token=$_token';
+      final response = await _client.get(Uri.parse(url));
+      if (response.statusCode != 200) {
+        debugPrint('ROUTING ERREUR ${response.statusCode}');
+        return null;
+      }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final trip = (data['trip'] as Map<String, dynamic>?) ?? {};
-      final legs = (trip['legs'] as List?) ?? [];
-      if (legs.isEmpty) return null;
-
-      final leg = legs[0] as Map<String, dynamic>;
-      final shape = leg['shape'] as String?;
-      if (shape == null) return null;
-
-      final points = _decodePolyline(shape, precision: 6);
-      final summary = (trip['summary'] as Map<String, dynamic>?) ?? {};
-      final distanceKm = (summary['length'] as num?)?.toDouble() ?? 0;
-      final timeSec = (summary['time'] as num?)?.toDouble() ?? 0;
-
+      final routes = (data['routes'] as List?) ?? [];
+      if (routes.isEmpty) return null;
+      final r = routes[0] as Map<String, dynamic>;
+      final points = _decodePolyline(r['geometry'] as String, precision: 6);
+      List<String> cong = const [];
+      try {
+        final legs = r['legs'] as List;
+        final ann = (legs[0] as Map)['annotation'] as Map?;
+        cong = ((ann?['congestion'] as List?) ?? []).cast<String>();
+      } catch (_) {}
       return RouteResult(
+        congestion: cong,
         points: points,
-        distanceMeters: distanceKm * 1000,
-        durationSeconds: timeSec,
+        distanceMeters: (r['distance'] as num).toDouble(),
+        durationSeconds: (r['duration'] as num).toDouble(),
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('ROUTING EXCEPTION: $e');
       return null;
     }
   }

@@ -1,11 +1,31 @@
 allprojects {
     repositories {
+        maven {
+            url 'https://api.mapbox.com/downloads/v2/releases/maven'
+            authentication { basic(BasicAuthentication) }
+            credentials {
+                username = 'mapbox'
+                password = providers.gradleProperty('MAPBOX_DOWNLOADS_TOKEN').get()
+            }
+        }
         google()
         mavenCentral()
     }
 }
 
 rootProject.buildDir = "../build"
+
+// Compat Flutter 3.24 : plugins récents lisant flutter.compileSdkVersion
+subprojects {
+    if (project.name != 'app') {
+        project.ext.flutter = [
+            compileSdkVersion: 34,
+            minSdkVersion    : 23,
+            targetSdkVersion : 34,
+            ndkVersion       : "27.2.12479018",
+        ]
+    }
+}
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }

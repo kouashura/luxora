@@ -12,6 +12,9 @@ import '../../../../design_system/foundations/typography/luxora_text_styles.dart
 import '../../../../design_system/layouts/luxora_scaffold.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/booking_provider.dart';
+import '../../../../core/services/pricing_service.dart';
+import '../providers/booking_price_provider.dart';
+import '../widgets/price_detail_card.dart';
 import '../widgets/booking_progress.dart';
 import '../widgets/price_elegant_row.dart';
 
@@ -35,7 +38,18 @@ class _RideConfirmationPageState
       orElse: () => vehicles.first,
     );
 
-    final estimatedPrice = vehicle.basePrice + (12 * vehicle.pricePerKm);
+    final quote = ref.read(bookingQuoteProvider(vehicle.id));
+    if (quote == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Calcul du prix en cours, patientez.')),
+      );
+      return;
+    }
+    final offer = ref.read(bookingOfferProvider);
+    final estimatedPrice = ref
+        .read(pricingServiceProvider)
+        .clampOffer(offer ?? quote.total, quote.total)
+        .toDouble();
 
     setState(() => _isSubmitting = true);
 
@@ -45,6 +59,12 @@ class _RideConfirmationPageState
           estimatedPrice: estimatedPrice,
           estimatedDuration: Duration(minutes: 18 + vehicle.eta),
           vehicleId: vehicle.id,
+          extraFields: {
+            'quotedPrice': quote.total,
+            'offerPercent':
+                ((estimatedPrice / quote.total - 1) * 100).round(),
+            ...ref.read(pricingServiceProvider).rulesSnapshot(),
+          },
         );
 
     if (!mounted) return;
@@ -73,8 +93,18 @@ class _RideConfirmationPageState
       orElse: () => vehicles.first,
     );
 
-    final estimatedPrice = vehicle.basePrice + (12 * vehicle.pricePerKm);
-    final estimatedDuration = Duration(minutes: 18 + vehicle.eta);
+    final quote = ref.watch(bookingQuoteProvider(vehicle.id));
+    final route = ref.watch(bookingRouteProvider).valueOrNull;
+    final km = route == null ? 0.0 : route.distanceMeters / 1000;
+    final rideMin = route == null ? 18 : (route.durationSeconds / 60).round();
+    final offer = ref.watch(bookingOfferProvider);
+    final estimatedPrice = quote == null
+        ? 0.0
+        : ref
+            .watch(pricingServiceProvider)
+            .clampOffer(offer ?? quote.total, quote.total)
+            .toDouble();
+    final estimatedDuration = Duration(minutes: rideMin + vehicle.eta);
 
     return LuxoraScaffold(
         scrollable: false,
@@ -180,16 +210,16 @@ class _RideConfirmationPageState
                       children: [
                         PriceElegantRow(
                           label: 'Prise en charge',
-                          value: '${vehicle.basePrice.toStringAsFixed(0)} €',
+                          value: PricingService.format((quote?.base ?? 0) * (quote?.classMultiplier ?? 1)),
                         ),
                         const Divider(
                           color: LuxoraColors.divider,
                           height: 1,
                         ),
                         PriceElegantRow(
-                          label: 'Distance estimée (12 km)',
+                          label: 'Distance estimée (${km.toStringAsFixed(1)} km)',
                           value:
-                              '${(12 * vehicle.pricePerKm).toStringAsFixed(0)} €',
+                              PricingService.format((quote?.distance ?? 0) * (quote?.classMultiplier ?? 1)),
                         ),
                         const Divider(
                           color: LuxoraColors.divider,
@@ -197,13 +227,17 @@ class _RideConfirmationPageState
                         ),
                         PriceElegantRow(
                           label: 'Total estimé',
-                          value: '${estimatedPrice.toStringAsFixed(0)} €',
+                          value: quote == null ? '...' : PricingService.format(estimatedPrice),
                           isTotal: true,
                           isGold: true,
                         ),
                       ],
                     ),
                   ),
+
+                  const SizedBox(height: LuxoraSpacing.md),
+
+                  PriceDetailCard(vehicleId: vehicle.id),
 
                   const SizedBox(height: LuxoraSpacing.md),
 

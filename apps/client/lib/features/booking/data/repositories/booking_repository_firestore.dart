@@ -1,4 +1,6 @@
 // ignore_for_file: require_trailing_commas
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../../../../core/error/error_mapper.dart';
 import '../../../../core/firebase/firestore_paths.dart';
 import '../../../../core/firebase/firestore_service.dart';
@@ -19,6 +21,9 @@ class BookingRepositoryFirestore {
     required List<String> preferences,
     required double estimatedPrice,
     DateTime? scheduledAt,
+    GeoPoint? pickupLocation,
+    GeoPoint? destinationLocation,
+    Map<String, Object?>? extraFields,
   }) async {
     try {
       final now = DateTime.now();
@@ -34,11 +39,13 @@ class BookingRepositoryFirestore {
         estimatedPrice: estimatedPrice,
         createdAt: now,
         scheduledAt: scheduledAt,
+        pickupLocation: pickupLocation,
+        destinationLocation: destinationLocation,
       );
 
       final id = await _firestore.addDocument(
         FirestorePaths.bookings,
-        model.toFirestore(),
+        {...model.toFirestore(), ...?extraFields},
       );
 
       return id;

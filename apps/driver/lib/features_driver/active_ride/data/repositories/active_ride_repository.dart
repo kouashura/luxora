@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../domain/entities/active_ride.dart';
+import '../../domain/pause_rules.dart';
 import '../../../wallet/data/repositories/wallet_repository.dart';
 
 class ActiveRideRepository {
@@ -19,13 +22,20 @@ class ActiveRideRepository {
           'arrived',
           'waiting',
           'in_progress',
-          'completed',
         ])
-        .limit(1)
         .snapshots()
         .map((snap) {
           if (snap.docs.isEmpty) return null;
-          return _fromDoc(snap.docs.first);
+          final docs = [...snap.docs]..sort((a, b) {
+              final ta = (a.data()['acceptedAt'] as Timestamp?)
+                      ?.millisecondsSinceEpoch ??
+                  0;
+              final tb = (b.data()['acceptedAt'] as Timestamp?)
+                      ?.millisecondsSinceEpoch ??
+                  0;
+              return tb.compareTo(ta);
+            });
+          return _fromDoc(docs.first);
         });
   }
 
@@ -55,6 +65,8 @@ class ActiveRideRepository {
     await _firestore.collection('bookings').doc(bookingId).update({
       'status': _statusToFirestore(status),
       'updatedAt': FieldValue.serverTimestamp(),
+      if (status == ActiveRideStatus.inProgress)
+        'waitingEndedAt': FieldValue.serverTimestamp(),
     });
   }
 
@@ -73,12 +85,32 @@ class ActiveRideRepository {
     double waitingCost = 0;
 
     if (waitingStartedAt != null) {
-      waitingMinutes = DateTime.now().difference(waitingStartedAt).inMinutes;
-      final billed = (waitingMinutes - 3).clamp(0, 9999);
-      waitingCost = billed * 500.0;
+      final endedAt = (data['waitingEndedAt'] as Timestamp?)?.toDate();
+      var waitEnd = endedAt ?? DateTime.now();
+      if (waitEnd.isBefore(waitingStartedAt)) waitEnd = waitingStartedAt;
+      waitingMinutes = waitEnd.difference(waitingStartedAt).inMinutes;
+      final freeWait = (data['freeWaitMinutes'] as num?)?.toInt() ?? 3;
+      final waitRate = (data['waitPerMinute'] as num?)?.toDouble() ?? 500.0;
+      final billed = (waitingMinutes - freeWait).clamp(0, 9999);
+      waitingCost = billed * waitRate;
     }
 
-    final finalPrice = price + waitingCost;
+    // Pauses (cumulees, la pause en cours est comptee jusqu'a maintenant)
+    var pauseSeconds = (data['pauseSeconds'] as num?)?.toInt() ?? 0;
+    final pausedAt = (data['pausedAt'] as Timestamp?)?.toDate();
+    if (pausedAt != null) {
+      final extra = DateTime.now().difference(pausedAt).inSeconds;
+      if (extra > 0) pauseSeconds += extra;
+    }
+    final pauseCost = pauseCostWith(
+      pauseSeconds,
+      freeMinutes:
+          (data['freePauseMinutes'] as num?)?.toInt() ?? kFreePauseMinutes,
+      rate: (data['pausePerMinute'] as num?)?.toDouble() ??
+          kPauseRatePerMinute,
+    );
+
+    final finalPrice = price + waitingCost + pauseCost;
     final commission = finalPrice * rate;
 
     // Met à jour le booking
@@ -87,6 +119,9 @@ class ActiveRideRepository {
       'completedAt': FieldValue.serverTimestamp(),
       'waitingMinutes': waitingMinutes,
       'waitingCost': waitingCost,
+      'pauseSeconds': pauseSeconds,
+      'pauseCost': pauseCost,
+      'pausedAt': FieldValue.delete(),
       'finalPrice': finalPrice,
     });
 
@@ -136,8 +171,29 @@ class ActiveRideRepository {
     }
   }
 
+  LatLng? _ll(dynamic v) {
+    if (v is GeoPoint) return LatLng(v.latitude, v.longitude);
+    if (v is Map) {
+      final la = (v['latitude'] ?? v['lat']) as num?;
+      final ln = (v['longitude'] ?? v['lng'] ?? v['lon']) as num?;
+      if (la != null && ln != null) {
+        return LatLng(la.toDouble(), ln.toDouble());
+      }
+    }
+    return null;
+  }
+
   ActiveRide _fromDoc(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
+    final destKeys = data.keys
+        .where((k) =>
+            k.toLowerCase().contains('dest') ||
+            k.toLowerCase().contains('drop'))
+        .map((k) => '$k=${data[k]}')
+        .join(' | ');
+    if (data['destinationLocation'] == null) {
+      debugPrint('DESTINATION MANQUANTE ${doc.id} $destKeys');
+    }
     return ActiveRide(
       bookingId: doc.id,
       clientId: data['clientId'] as String? ?? '',
@@ -158,6 +214,17 @@ class ActiveRideRepository {
       waitingMinutes: (data['waitingMinutes'] as num?)?.toInt(),
       waitingCost: (data['waitingCost'] as num?)?.toDouble(),
       finalPrice: (data['finalPrice'] as num?)?.toDouble(),
+      pickupLatLng: _ll(data['pickupLocation']),
+      destinationLatLng: _ll(data['destinationLocation'] ??
+          data['destinationLatLng'] ??
+          data['destinationGeo'] ??
+          data['destinationCoordinates'] ??
+          data['dropoffLocation']) ??
+          (data['destinationLat'] is num && data['destinationLng'] is num
+              ? LatLng((data['destinationLat'] as num).toDouble(),
+                  (data['destinationLng'] as num).toDouble())
+              : null),
+      driverLatLng: _ll(data['driverLocation']),
     );
   }
 }

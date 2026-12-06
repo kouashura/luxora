@@ -17,6 +17,7 @@ import '../../../../design_system/foundations/typography/luxora_text_styles.dart
 import '../../../../design_system/layouts/luxora_scaffold.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/booking_provider.dart';
+import '../providers/booking_price_provider.dart';
 import '../providers/destination_provider.dart';
 import '../widgets/booking_progress.dart';
 import '../widgets/vehicle_showcase_card.dart';
@@ -267,7 +268,7 @@ class _VehicleSelectionPageState
                     vehicle: vehicle,
                     selected: selected,
                     estimateLabel:
-                        '${vehicle.basePrice.toStringAsFixed(0)} €',
+                        priceLabel(ref, vehicle.id),
                     onTap: () => ref
                         .read(bookingProvider.notifier)
                         .selectVehicle(vehicle.id),

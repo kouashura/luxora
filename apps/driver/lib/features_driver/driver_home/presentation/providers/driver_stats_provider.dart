@@ -39,8 +39,11 @@ final driverStatsProvider = StreamProvider<DriverStats>((ref) {
     double earnings = 0;
     for (final doc in snap.docs) {
       final data = doc.data();
-      final price = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
-      earnings += price * 0.8;
+      final price = (data['finalPrice'] as num?)?.toDouble() ??
+          (data['estimatedPrice'] as num?)?.toDouble() ??
+          0;
+      final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
+      earnings += price * (1 - rate);
     }
 
     final driverDoc =

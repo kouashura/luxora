@@ -30,7 +30,7 @@ class MockNotificationRepository implements NotificationRepository {
         id: 'n2',
         category: NotificationCategory.booking,
         title: 'Réservation confirmée',
-        body: 'CDG → Le Bristol · 45 €',
+        body: 'Plateau → Cocody · 4 500 F',
         receivedAt: now.subtract(const Duration(hours: 2)),
         isRead: true,
       ),

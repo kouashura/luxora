@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
@@ -13,7 +12,6 @@ import '../../../../core/services/routing_service.dart';
 import '../../../../design_system/components/buttons/luxora_ghost_button.dart';
 import '../../../../design_system/components/buttons/luxora_primary_button.dart';
 import '../../../../design_system/components/media/luxora_avatar.dart';
-import '../../../../design_system/components/media/luxora_map.dart';
 import '../../../../design_system/components/navigation/luxora_app_bar.dart';
 import '../../../../design_system/components/surfaces/luxora_card.dart';
 import '../../../../design_system/foundations/colors/luxora_colors.dart';
@@ -26,6 +24,9 @@ import '../providers/booking_provider.dart';
 import '../providers/destination_provider.dart';
 import '../providers/tracking_provider.dart';
 import '../widgets/ride_timeline.dart';
+import '../widgets/pause_banner.dart';
+import '../widgets/driver_info_card.dart';
+import '../widgets/ride_route_map.dart';
 
 final _alertServiceProvider = Provider<AlertService>((ref) {
   final service = AlertService();
@@ -35,6 +36,14 @@ final _alertServiceProvider = Provider<AlertService>((ref) {
 
 final _routingServiceProvider = Provider<RoutingService>((ref) {
   return RoutingService();
+});
+
+final _clientRouteProvider = FutureProvider.autoDispose
+    .family<RouteResult?, (double, double, double, double)>((ref, k) {
+  return ref.watch(_routingServiceProvider).getRoute(
+        origin: LatLng(k.$1, k.$2),
+        destination: LatLng(k.$3, k.$4),
+      );
 });
 
 /// Tarif attente (FCFA/min) après les 3 minutes gratuites.
@@ -51,41 +60,15 @@ class RideTrackingPage extends ConsumerStatefulWidget {
 }
 
 class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
-  final _mapController = MapController();
 
   RouteResult? _route;
-  bool _isLoadingRoute = true;
-  bool _autoFollow = true;
   bool _isWaiting = false;
+  List<LatLng> _lastRoute = const [];
+  List<String> _lastCongestion = const [];
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _fetchRoute());
-  }
-
-  Future<void> _fetchRoute() async {
-    final pickup = ref.read(selectedPickupProvider);
-    final destination = ref.read(selectedDestinationProvider);
-
-    if (destination == null) {
-      setState(() => _isLoadingRoute = false);
-      return;
-    }
-
-    setState(() => _isLoadingRoute = true);
-
-    final route = await ref.read(_routingServiceProvider).getRoute(
-          origin: pickup,
-          destination: destination.latLng,
-        );
-
-    if (!mounted) return;
-
-    setState(() {
-      _route = route;
-      _isLoadingRoute = false;
-    });
   }
 
   @override
@@ -121,18 +104,6 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
       },
     );
 
-    // ── Auto-follow chauffeur ──
-    ref.listen<AsyncValue<BookingTrackingState?>>(
-      currentBookingTrackingProvider,
-      (prev, next) {
-        final newPos = next.valueOrNull?.driverPosition;
-        final oldPos = prev?.valueOrNull?.driverPosition;
-        if (newPos != null && newPos != oldPos && _autoFollow) {
-          _mapController.move(newPos, _mapController.camera.zoom);
-        }
-      },
-    );
-
     final tracking = ref.watch(currentBookingTrackingProvider).valueOrNull;
     final status = tracking?.status ?? 'pending';
 
@@ -146,15 +117,28 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
     final destination = ref.watch(selectedDestinationProvider);
     final driverPos = tracking?.driverPosition;
 
-    final routePoints = _route?.points ??
-        (destination != null ? [pickup, destination.latLng] : <LatLng>[]);
+    final started = status == 'in_progress';
+    final beforePickup = status == 'accepted' ||
+        status == 'driver_arriving' ||
+        status == 'arrived' ||
+        status == 'waiting';
+    final LatLng? origin = (started || beforePickup) ? driverPos : pickup;
+    final LatLng? target = beforePickup ? pickup : destination?.latLng;
+    final routeAsync = (origin == null || target == null)
+        ? null
+        : ref.watch(_clientRouteProvider((
+            double.parse(origin.latitude.toStringAsFixed(3)),
+            double.parse(origin.longitude.toStringAsFixed(3)),
+            double.parse(target.latitude.toStringAsFixed(5)),
+            double.parse(target.longitude.toStringAsFixed(5)),
+          )));
+    final liveRoute = routeAsync?.valueOrNull ?? _route;
+    final freshPts = routeAsync?.valueOrNull?.points;
+    if (freshPts != null && freshPts.isNotEmpty) {
+      _lastRoute = freshPts;
+      _lastCongestion = routeAsync?.valueOrNull?.congestion ?? const [];
+    }
 
-    final center = destination != null
-        ? LatLng(
-            (pickup.latitude + destination.latLng.latitude) / 2,
-            (pickup.longitude + destination.latLng.longitude) / 2,
-          )
-        : pickup;
 
     return LuxoraScaffold(
       scrollable: false,
@@ -170,90 +154,28 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
             flex: 5,
             child: Stack(
               children: [
-                LuxoraMap(
-                  mapController: _mapController,
-                  center: center,
-                  initialZoom: 13.5,
+                RideRouteMap(
+                  route: _lastRoute,
+                  congestion: _lastCongestion,
                   markers: [
-                    Marker(
-                      point: pickup,
-                      width: 32,
-                      height: 32,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: LuxoraColors.textSecondary,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: LuxoraColors.obsidian,
-                            width: 2,
-                          ),
-                        ),
-                        child: const Icon(
-                          Icons.trip_origin_rounded,
-                          size: 14,
-                          color: LuxoraColors.obsidian,
-                        ),
-                      ),
-                    ),
+                    RouteMarker(pickup),
                     if (destination != null)
-                      Marker(
-                        point: destination.latLng,
-                        width: 48,
-                        height: 48,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: LuxoraColors.champagne,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: LuxoraColors.obsidian,
-                              width: 3,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: LuxoraColors.champagne.withOpacity(0.5),
-                                blurRadius: 20,
-                                spreadRadius: 2,
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.location_on_rounded,
-                            size: 24,
-                            color: LuxoraColors.obsidian,
-                          ),
-                        ),
-                      ),
-                    if (driverPos != null)
-                      Marker(
-                        point: driverPos,
-                        width: 80,
-                        height: 80,
-                        child: const DriverMarker(),
-                      ),
+                      RouteMarker(destination.latLng, filled: true),
                   ],
-                  polylines: routePoints.length >= 2
-                      ? [
-                          Polyline(
-                            points: routePoints,
-                            color: Colors.white,
-                            strokeWidth: 10,
-                          ),
-                          Polyline(
-                            points: routePoints,
-                            color: LuxoraColors.champagneDeep,
-                            strokeWidth: 6,
-                          ),
-                        ]
-                      : [],
+                  driverPosition: driverPos,
+                  showDriverMarker: true,
+                  followDriver: started,
+                  bottomPadding: 60,
+                  topPadding: 120,
                 ),
                 Positioned(
                   top: 16,
                   left: 16,
-                  right: 16,
+                  right: 72,
                   child: _StatusBanner(
                     status: status,
-                    route: _route,
-                    isLoading: _isLoadingRoute,
+                    route: liveRoute,
+                    isLoading: routeAsync?.isLoading ?? false,
                   ),
                 ),
                 Positioned(
@@ -269,9 +191,6 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                     ),
                     child: InkWell(
                       onTap: () {
-                        final target = driverPos ?? center;
-                        _mapController.move(target, 15);
-                        setState(() => _autoFollow = true);
                       },
                       customBorder: const CircleBorder(),
                       child: const Padding(
@@ -303,50 +222,12 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   ),
                   const SizedBox(height: LuxoraSpacing.lg),
 
-                  // ─── Carte chauffeur ──────────────────
-                  LuxoraCard(
-                    goldBorder: true,
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        LuxoraAvatar(
-                          initials: _initials(tracking?.driverName),
-                          size: 56,
-                          goldBorder: true,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                tracking?.driverName ?? 'Chauffeur',
-                                style: LuxoraTextStyles.titleMedium
-                                    .copyWith(fontSize: 18),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.star_rounded,
-                                    size: 14,
-                                    color: LuxoraColors.champagne,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    tracking?.driverRating != null
-                                        ? '${tracking!.driverRating!.toStringAsFixed(2)} · ${tracking.driverVehicle ?? vehicle.name}'
-                                        : vehicle.name,
-                                    style: LuxoraTextStyles.bodySmall
-                                        .copyWith(fontSize: 12),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  // ─── Carte chauffeur premium ───────────────
+                  DriverInfoCard(
+                    name: tracking?.driverName,
+                    rating: tracking?.driverRating,
+                    vehicle: tracking?.driverVehicle,
+                    plate: tracking?.driverPlate,
                   ),
 
                   // ─── Chrono d'attente ────────────────
@@ -359,6 +240,14 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   ],
 
                   const SizedBox(height: LuxoraSpacing.lg),
+
+                  if (status == 'in_progress' && tracking?.pausedAt != null) ...[
+                    PauseBanner(
+                      since: tracking!.pausedAt!,
+                      previousSeconds: tracking!.pauseSeconds,
+                    ),
+                    const SizedBox(height: LuxoraSpacing.lg),
+                  ],
 
                   // ─── Timeline ────────────────────────
                   Text(
@@ -405,49 +294,6 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                         active: status == 'in_progress',
                       ),
                     ],
-                  ),
-
-                  const SizedBox(height: LuxoraSpacing.lg),
-
-                  // ─── Véhicule ────────────────────────
-                  LuxoraCard(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: LuxoraColors.graphite,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            vehicle.icon,
-                            color: LuxoraColors.champagne,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${vehicle.name} · ${vehicle.tagline}',
-                                style: LuxoraTextStyles.labelLarge
-                                    .copyWith(fontSize: 13),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                'Plaque · AB-123-CD',
-                                style: LuxoraTextStyles.bodySmall
-                                    .copyWith(fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
 
                   const SizedBox(height: LuxoraSpacing.lg),

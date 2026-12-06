@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/services/pricing_service.dart';
 
 import '../../../../design_system/components/surfaces/luxora_card.dart';
 import '../../../../design_system/foundations/colors/luxora_colors.dart';
@@ -60,7 +61,7 @@ class FleetListTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'À partir de ${vehicle.basePrice.toStringAsFixed(0)} €',
+                  'À partir de ${PricingService().startingLabel(vehicle.id)}',
                   style: LuxoraTextStyles.caption.copyWith(
                     fontSize: 11,
                     color: LuxoraColors.champagne,

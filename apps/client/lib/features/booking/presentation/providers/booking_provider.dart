@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +8,7 @@ import '../../../../core/firebase/providers/current_user_provider.dart';
 import '../../../../core/firebase/providers/firestore_providers.dart';
 import '../../../../core/firebase/models/booking_model.dart';
 import '../../domain/entities/booking_entities.dart';
+import 'destination_provider.dart';
 
 // ─── État du flux Booking (local, non persisté) ──────────
 @immutable
@@ -74,6 +76,7 @@ class BookingNotifier extends StateNotifier<BookingState> {
     required double estimatedPrice,
     required Duration estimatedDuration,
     required String vehicleId,
+    Map<String, Object?>? extraFields,
   }) async {
     final uid = _ref.read(firebaseUidProvider);
     if (uid == null) {
@@ -87,6 +90,8 @@ class BookingNotifier extends StateNotifier<BookingState> {
 
     try {
       final repository = _ref.read(bookingRepositoryFirestoreProvider);
+      final dest = _ref.read(selectedDestinationProvider);
+      final pick = _ref.read(selectedPickupProvider);
       final bookingId = await repository.createBooking(
         clientId: uid,
         pickup: state.pickup,
@@ -95,6 +100,11 @@ class BookingNotifier extends StateNotifier<BookingState> {
         preferences: state.selectedPreferences.toList(),
         estimatedPrice: estimatedPrice,
         scheduledAt: state.scheduledAt,
+        pickupLocation: GeoPoint(pick.latitude, pick.longitude),
+        destinationLocation: dest == null
+            ? null
+            : GeoPoint(dest.latLng.latitude, dest.latLng.longitude),
+        extraFields: extraFields,
       );
 
       // Stocke le bookingId dans le state pour le tracking

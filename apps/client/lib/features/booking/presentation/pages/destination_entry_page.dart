@@ -84,7 +84,23 @@ class _DestinationEntryPageState extends ConsumerState<DestinationEntryPage> {
     );
   }
 
-  void _continue() {
+  Future<void> _continue() async {
+    await refreshPickupFromGps(ref);
+    final typed = _destinationCtrl.text.trim();
+    final current = ref.read(selectedDestinationProvider);
+    // Coordonnées absentes ou périmées : on les retrouve depuis le texte
+    if (current == null || current.label != typed) {
+      final found = await ref
+          .read(_autocompleteServiceProvider)
+          .search(typed, onlyCoteDIvoire: true, limit: 1);
+      if (found.isNotEmpty) {
+        ref.read(selectedDestinationProvider.notifier).state =
+            SelectedDestination(label: typed, latLng: found.first.latLng);
+      } else {
+        ref.read(selectedDestinationProvider.notifier).state = null;
+      }
+    }
+    if (!mounted) return;
     final notifier = ref.read(bookingProvider.notifier);
     notifier.setPickup(_pickupCtrl.text.trim());
     notifier.setDestination(_destinationCtrl.text.trim());

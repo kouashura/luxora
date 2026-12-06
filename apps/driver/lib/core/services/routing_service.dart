@@ -1,18 +1,45 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+
+class RouteStep {
+  const RouteStep({
+    required this.instruction,
+    required this.distanceMeters,
+    required this.location,
+    required this.type,
+    this.modifier,
+  });
+
+  final String instruction;
+  final double distanceMeters;
+  final LatLng location;
+  final String type;
+  final String? modifier;
+}
 
 class RouteResult {
   const RouteResult({
     required this.points,
     required this.distanceMeters,
     required this.durationSeconds,
+    this.congestion = const [],
+    this.steps = const [],
   });
 
   final List<LatLng> points;
   final double distanceMeters;
   final double durationSeconds;
+  final List<String> congestion;
+  final List<RouteStep> steps;
+
+  String get etaText {
+    final t = DateTime.now().add(Duration(seconds: durationSeconds.round()));
+    return '${t.hour.toString().padLeft(2, '0')}:'
+        '${t.minute.toString().padLeft(2, '0')}';
+  }
 
   String get distanceText {
     if (distanceMeters < 1000) return '${distanceMeters.round()} m';
@@ -33,8 +60,7 @@ class RoutingService {
 
   final http.Client _client;
 
-  static const _baseUrl = 'https://valhalla1.openstreetmap.de';
-  static const _userAgent = 'LUXORA/0.1 (contact@luxora.app)';
+  static const _token = String.fromEnvironment('MAPBOX_TOKEN');
 
   Future<RouteResult?> getRoute({
     required LatLng origin,
@@ -42,46 +68,56 @@ class RoutingService {
     String costing = 'auto',
   }) async {
     try {
-      final body = jsonEncode({
-        'locations': [
-          {'lat': origin.latitude, 'lon': origin.longitude},
-          {'lat': destination.latitude, 'lon': destination.longitude},
-        ],
-        'costing': costing,
-        'directions_options': {'units': 'kilometers'},
-      });
-
-      final response = await _client.post(
-        Uri.parse('$_baseUrl/route'),
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': _userAgent,
-        },
-        body: body,
-      );
-
-      if (response.statusCode != 200) return null;
-
+      final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'
+          '${origin.longitude},${origin.latitude};'
+          '${destination.longitude},${destination.latitude}'
+          '?geometries=polyline6&overview=full&annotations=congestion&steps=true&language=fr&access_token=$_token';
+      final response = await _client.get(Uri.parse(url));
+      if (response.statusCode != 200) {
+        debugPrint('ROUTING ERREUR ${response.statusCode}: ${response.body}');
+        return null;
+      }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final trip = (data['trip'] as Map<String, dynamic>?) ?? {};
-      final legs = (trip['legs'] as List?) ?? [];
-      if (legs.isEmpty) return null;
-
-      final leg = legs[0] as Map<String, dynamic>;
-      final shape = leg['shape'] as String?;
-      if (shape == null) return null;
-
-      final points = _decodePolyline(shape, precision: 6);
-      final summary = (trip['summary'] as Map<String, dynamic>?) ?? {};
-      final distanceKm = (summary['length'] as num?)?.toDouble() ?? 0;
-      final timeSec = (summary['time'] as num?)?.toDouble() ?? 0;
-
+      final routes = (data['routes'] as List?) ?? [];
+      if (routes.isEmpty) {
+        debugPrint('ROUTING: aucune route (${data['code']})');
+        return null;
+      }
+      final r = routes[0] as Map<String, dynamic>;
+      final points = _decodePolyline(r['geometry'] as String, precision: 6);
+      debugPrint('ROUTING OK points=${points.length}');
+      List<String> cong = const [];
+      try {
+        final legs = r['legs'] as List;
+        final ann = (legs[0] as Map)['annotation'] as Map?;
+        cong = ((ann?['congestion'] as List?) ?? []).cast<String>();
+      } catch (_) {}
+      List<RouteStep> steps = const [];
+      try {
+        final legs = r['legs'] as List;
+        final raw = ((legs[0] as Map)['steps'] as List?) ?? [];
+        steps = raw.map((e) {
+          final m = e as Map;
+          final man = m['maneuver'] as Map;
+          final loc = man['location'] as List;
+          return RouteStep(
+            instruction: (man['instruction'] ?? '') as String,
+            distanceMeters: (m['distance'] as num).toDouble(),
+            location: LatLng((loc[1] as num).toDouble(), (loc[0] as num).toDouble()),
+            type: (man['type'] ?? '') as String,
+            modifier: man['modifier'] as String?,
+          );
+        }).toList();
+      } catch (_) {}
       return RouteResult(
+        steps: steps,
+        congestion: cong,
         points: points,
-        distanceMeters: distanceKm * 1000,
-        durationSeconds: timeSec,
+        distanceMeters: (r['distance'] as num).toDouble(),
+        durationSeconds: (r['duration'] as num).toDouble(),
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('ROUTING EXCEPTION: $e');
       return null;
     }
   }

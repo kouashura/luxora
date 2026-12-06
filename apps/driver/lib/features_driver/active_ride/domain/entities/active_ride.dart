@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:latlong2/latlong.dart';
 
 enum ActiveRideStatus {
   accepted('Course acceptée'),
@@ -29,6 +30,9 @@ class ActiveRide extends Equatable {
     this.waitingMinutes,
     this.waitingCost,
     this.finalPrice,
+    this.pickupLatLng,
+    this.destinationLatLng,
+    this.driverLatLng,
   });
 
   final String bookingId;
@@ -55,11 +59,39 @@ class ActiveRide extends Equatable {
   /// Prix final = course + attente.
   final double? finalPrice;
 
+  final LatLng? pickupLatLng;
+  final LatLng? destinationLatLng;
+  final LatLng? driverLatLng;
+
+  ActiveRide withDestination(LatLng d) => ActiveRide(
+        bookingId: bookingId,
+        clientId: clientId,
+        pickupAddress: pickupAddress,
+        destinationAddress: destinationAddress,
+        estimatedPrice: estimatedPrice,
+        status: status,
+        clientName: clientName,
+        clientPhone: clientPhone,
+        distanceKm: distanceKm,
+        durationMin: durationMin,
+        acceptedAt: acceptedAt,
+        waitingStartedAt: waitingStartedAt,
+        waitingMinutes: waitingMinutes,
+        waitingCost: waitingCost,
+        finalPrice: finalPrice,
+        pickupLatLng: pickupLatLng,
+        destinationLatLng: d,
+        driverLatLng: driverLatLng,
+      );
+
   @override
   List<Object?> get props => [
         bookingId,
         status,
         waitingStartedAt,
         finalPrice,
+        pickupLatLng,
+        destinationLatLng,
+        driverLatLng,
       ];
 }

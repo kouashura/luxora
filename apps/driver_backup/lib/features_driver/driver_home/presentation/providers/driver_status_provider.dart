@@ -1,0 +1,155 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/firebase/providers/current_user_provider.dart';
+import '../../../../core/services/providers/driver_location_providers.dart';
+import '../../../wallet/presentation/providers/wallet_provider.dart';
+
+enum DriverOnlineStatus { offline, online }
+
+@immutable
+class DriverStatusState {
+  const DriverStatusState({
+    this.status = DriverOnlineStatus.offline,
+    this.isLoading = false,
+    this.error,
+    this.lastPosition,
+  });
+
+  final DriverOnlineStatus status;
+  final bool isLoading;
+  final String? error;
+  final GeoPoint? lastPosition;
+
+  bool get isOnline => status == DriverOnlineStatus.online;
+
+  DriverStatusState copyWith({
+    DriverOnlineStatus? status,
+    bool? isLoading,
+    String? error,
+    GeoPoint? lastPosition,
+    bool clearError = false,
+  }) {
+    return DriverStatusState(
+      status: status ?? this.status,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : (error ?? this.error),
+      lastPosition: lastPosition ?? this.lastPosition,
+    );
+  }
+}
+
+class DriverStatusNotifier extends StateNotifier<DriverStatusState> {
+  DriverStatusNotifier(this._ref) : super(const DriverStatusState());
+
+  final Ref _ref;
+
+  String? get _uid => _ref.read(firebaseUidProvider);
+
+  Future<void> toggle() async {
+    if (state.isOnline) {
+      await goOffline();
+    } else {
+      await goOnline();
+    }
+  }
+
+  Future<void> goOnline() async {
+    final uid = _uid;
+    if (uid == null) {
+      state = state.copyWith(error: 'Utilisateur non connecté.');
+      return;
+    }
+
+    state = state.copyWith(isLoading: true, clearError: true);
+
+    // Vérifier le solde du portefeuille
+    final wallet = _ref.read(walletProvider).valueOrNull;
+    if (wallet != null && wallet.isLow) {
+      state = state.copyWith(
+        isLoading: false,
+        error: 'Solde insuffisant (${wallet.balance.toStringAsFixed(0)} F). '
+            'Rechargez votre portefeuille.',
+      );
+      return;
+    }
+
+    try {
+      final locationService = _ref.read(driverLocationServiceProvider);
+      final ok = await locationService.ensurePermission();
+
+      if (!ok) {
+        state = state.copyWith(
+          isLoading: false,
+          error: 'Permission GPS refusée.',
+        );
+        return;
+      }
+
+      final pos = await locationService.getCurrentPosition();
+
+      await _ref
+          .read(firebaseFirestoreDriverProvider)
+          .collection('drivers')
+          .doc(uid)
+          .set(
+        {
+          'status': 'available',
+          'isOnline': true,
+          'onlineAt': FieldValue.serverTimestamp(),
+          if (pos != null)
+            'location': GeoPoint(pos.latitude, pos.longitude),
+        },
+        SetOptions(merge: true),
+      );
+
+      locationService.startTracking(uid);
+
+      state = state.copyWith(
+        isLoading: false,
+        status: DriverOnlineStatus.online,
+        lastPosition:
+            pos != null ? GeoPoint(pos.latitude, pos.longitude) : null,
+      );
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: 'Erreur : $e');
+    }
+  }
+
+  Future<void> goOffline() async {
+    final uid = _uid;
+    if (uid == null) return;
+
+    state = state.copyWith(isLoading: true, clearError: true);
+
+    try {
+      _ref.read(driverLocationServiceProvider).stopTracking();
+
+      await _ref
+          .read(firebaseFirestoreDriverProvider)
+          .collection('drivers')
+          .doc(uid)
+          .set(
+        {
+          'status': 'offDuty',
+          'isOnline': false,
+          'offlineAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+
+      state = state.copyWith(
+        isLoading: false,
+        status: DriverOnlineStatus.offline,
+      );
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: 'Erreur : $e');
+    }
+  }
+}
+
+final driverStatusProvider =
+    StateNotifierProvider<DriverStatusNotifier, DriverStatusState>((ref) {
+  return DriverStatusNotifier(ref);
+});

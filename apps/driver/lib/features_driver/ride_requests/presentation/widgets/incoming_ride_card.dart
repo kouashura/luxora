@@ -83,6 +83,47 @@ class IncomingRideCard extends StatelessWidget {
 
           const SizedBox(height: 16),
 
+          // Offre du client par rapport au prix calcule
+          if (request.offerPercent != null && request.offerPercent != 0) ...[
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: (request.offerPercent! < 0
+                        ? LuxoraColors.error
+                        : LuxoraColors.success)
+                    .withOpacity(0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                request.offerPercent! < 0
+                    ? 'Offre inférieure de ${request.offerPercent!.abs()} % '
+                        'au prix calculé'
+                        '${request.quotedPrice != null ? ' (${request.quotedPrice!.toStringAsFixed(0)} F)' : ''}'
+                    : 'Offre supérieure de ${request.offerPercent} % '
+                        'au prix calculé'
+                        '${request.quotedPrice != null ? ' (${request.quotedPrice!.toStringAsFixed(0)} F)' : ''}',
+                style: LuxoraTextStyles.bodySmall.copyWith(
+                  fontSize: 12,
+                  color: request.offerPercent! < 0
+                      ? LuxoraColors.error
+                      : LuxoraColors.success,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            'Vous recevrez environ '
+            '${(request.estimatedPrice * (1 - request.commissionRate)).toStringAsFixed(0)} F '
+            '(après ${(request.commissionRate * 100).round()} % de commission)',
+            style: LuxoraTextStyles.bodySmall.copyWith(
+              fontSize: 11,
+              color: LuxoraColors.textTertiary,
+            ),
+          ),
+          const SizedBox(height: 12),
+
           // Trajet
           _AddressRow(
             icon: Icons.my_location_rounded,

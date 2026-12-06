@@ -13,10 +13,23 @@ enum BookingStatus {
   final String label;
 
   static BookingStatus fromString(String? value) {
-    return BookingStatus.values.firstWhere(
-      (s) => s.name == value,
-      orElse: () => BookingStatus.pending,
-    );
+    switch (value) {
+      case 'confirmed':
+      case 'accepted':
+        return BookingStatus.confirmed;
+      case 'inProgress':
+      case 'in_progress':
+      case 'driver_arriving':
+      case 'arrived':
+      case 'waiting':
+        return BookingStatus.inProgress;
+      case 'completed':
+        return BookingStatus.completed;
+      case 'cancelled':
+        return BookingStatus.cancelled;
+      default:
+        return BookingStatus.pending;
+    }
   }
 }
 
@@ -34,6 +47,8 @@ class BookingModel {
     required this.estimatedPrice,
     required this.createdAt,
     this.scheduledAt,
+    this.pickupLocation,
+    this.destinationLocation,
   });
 
   final String id;
@@ -47,6 +62,8 @@ class BookingModel {
   final double estimatedPrice;
   final DateTime createdAt;
   final DateTime? scheduledAt;
+  final GeoPoint? pickupLocation;
+  final GeoPoint? destinationLocation;
 
   static BookingModel fromFirestore(
     String id,
@@ -64,6 +81,8 @@ class BookingModel {
       estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble() ?? 0,
       createdAt: _parseDate(data['createdAt']) ?? DateTime.now(),
       scheduledAt: _parseDate(data['scheduledAt']),
+      pickupLocation: data['pickupLocation'] as GeoPoint?,
+      destinationLocation: data['destinationLocation'] as GeoPoint?,
     );
   }
 
@@ -81,6 +100,9 @@ class BookingModel {
       'scheduledAt': scheduledAt != null
           ? Timestamp.fromDate(scheduledAt!)
           : null,
+      if (pickupLocation != null) 'pickupLocation': pickupLocation,
+      if (destinationLocation != null)
+        'destinationLocation': destinationLocation,
       'updatedAt': FieldValue.serverTimestamp(),
     };
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/services/pricing_service.dart';
 
 import '../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../design_system/foundations/spacing/luxora_radii.dart';
@@ -101,7 +102,7 @@ class FleetHeroCard extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${vehicle.basePrice.toStringAsFixed(0)} €',
+                              PricingService().startingLabel(vehicle.id),
                               style: LuxoraTextStyles.titleMedium.copyWith(
                                 fontSize: 22,
                                 color: LuxoraColors.champagne,

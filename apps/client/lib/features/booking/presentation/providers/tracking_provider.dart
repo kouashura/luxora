@@ -14,6 +14,9 @@ class BookingTrackingState extends Equatable {
     this.driverName,
     this.driverPhone,
     this.driverVehicle,
+    this.driverPlate,
+    this.pausedAt,
+    this.pauseSeconds = 0,
     this.driverRating,
     this.driverPosition,
     this.estimatedPrice,
@@ -32,6 +35,9 @@ class BookingTrackingState extends Equatable {
   final String? driverName;
   final String? driverPhone;
   final String? driverVehicle;
+  final String? driverPlate;
+  final DateTime? pausedAt;
+  final int pauseSeconds;
   final double? driverRating;
   final LatLng? driverPosition;
   final double? estimatedPrice;
@@ -90,6 +96,8 @@ class BookingTrackingState extends Equatable {
         finalPrice,
         waitingStartedAt,
         waitingCost,
+        pausedAt,
+        pauseSeconds,
       ];
 }
 
@@ -119,6 +127,9 @@ BookingTrackingState? _mapBookingSnap(
     driverName: data['driverName'] as String?,
     driverPhone: data['driverPhone'] as String?,
     driverVehicle: data['driverVehicle'] as String?,
+    driverPlate: data['driverPlate'] as String?,
+    pausedAt: (data['pausedAt'] as Timestamp?)?.toDate(),
+    pauseSeconds: (data['pauseSeconds'] as num?)?.toInt() ?? 0,
     driverRating: (data['driverRating'] as num?)?.toDouble(),
     driverPosition: driverPos,
     estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble(),
