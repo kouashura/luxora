@@ -14,6 +14,10 @@ class PricingConfig {
     this.commissionRate = 0.20,
     this.offerMinRatio = 0.90,
     this.offerMaxRatio = 1.30,
+    this.cancelFreeSeconds = 120,
+    this.cancelFeeEnRoute = 500,
+    this.cancelFeeArrived = 1000,
+    this.driverMaxWaitMinutes = 10,
   });
 
   final double baseFare;
@@ -29,6 +33,10 @@ class PricingConfig {
   final double commissionRate;
   final double offerMinRatio;
   final double offerMaxRatio;
+  final int cancelFreeSeconds;
+  final int cancelFeeEnRoute;
+  final int cancelFeeArrived;
+  final int driverMaxWaitMinutes;
 }
 
 class PriceBreakdown {
@@ -170,6 +178,27 @@ class PricingService {
         'waitPerMinute': config.waitPerMinute,
         'pricingVersion': 1,
       };
+
+  /// Frais si le client annule maintenant.
+  int cancellationFee({
+    required String status,
+    DateTime? acceptedAt,
+    DateTime? now,
+  }) {
+    switch (status) {
+      case 'arrived':
+      case 'waiting':
+        return config.cancelFeeArrived;
+      case 'accepted':
+      case 'driver_arriving':
+        final at = acceptedAt;
+        if (at == null) return 0;
+        final secs = (now ?? DateTime.now()).difference(at).inSeconds;
+        return secs <= config.cancelFreeSeconds ? 0 : config.cancelFeeEnRoute;
+      default:
+        return 0;
+    }
+  }
 
   double commission(double price) => price * config.commissionRate;
   double driverNet(double price) => price - commission(price);

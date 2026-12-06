@@ -23,6 +23,7 @@ import '../widgets/ride_route_map.dart';
 import '../providers/ride_route_provider.dart';
 import '../widgets/ride_actions_bar.dart';
 import '../widgets/pause_widgets.dart';
+import '../widgets/cancel_widgets.dart';
 
 const int _kWaitingRate = 500;
 const int _kFreeWaitingMinutes = 3;
@@ -60,7 +61,18 @@ class _ActiveRidePageState extends ConsumerState<ActiveRidePage> {
         // La course disparait de la liste active apres in_progress = terminee
         if (prevRide == null) return;
         if (ride != null && ride.bookingId == prevRide.bookingId) return;
-        if (prevRide.status != ActiveRideStatus.inProgress) return;
+        if (prevRide.status != ActiveRideStatus.inProgress) {
+          if (_hasNavigated) return;
+          _hasNavigated = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('La course a été annulée.')),
+            );
+            context.go(RouteNames.driverHome);
+          });
+          return;
+        }
         if (_hasNavigated) return;
 
         _hasNavigated = true;
@@ -570,6 +582,13 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
                         _ExternalNavButton(target: to),
                         const SizedBox(width: 12),
                       ],
+                      if (toPickup) ...[
+                        CancelRideButton(
+                          bookingId: ride.bookingId,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 12),
+                      ],
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerRight,
@@ -582,6 +601,9 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
                   ActiveRideCard(ride: ride),
                   const SizedBox(height: 12),
                   RideActionsBar(ride: ride),
+                  if (ride.status == ActiveRideStatus.arrived ||
+                      ride.status == ActiveRideStatus.waiting)
+                    CancelRideButton(bookingId: ride.bookingId),
                 ],
               ],
             ),

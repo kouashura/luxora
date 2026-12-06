@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../../app/router/route_names.dart';
 import '../../../../core/services/alert_service.dart';
 import '../../../../core/services/local_notification_service.dart';
+import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/routing_service.dart';
 import '../../../../design_system/components/buttons/luxora_ghost_button.dart';
 import '../../../../design_system/components/buttons/luxora_primary_button.dart';
@@ -90,7 +91,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         if (nextStatus == 'cancelled' && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('La course a été annulée par le chauffeur.'),
+              content: Text('La course a été annulée.'),
             ),
           );
           ref.read(bookingProvider.notifier).reset();
@@ -354,7 +355,11 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                     ),
                   ],
 
-                  if (status == 'accepted' || status == 'driver_arriving') ...[
+                  if (status == 'pending' ||
+                      status == 'accepted' ||
+                      status == 'driver_arriving' ||
+                      status == 'arrived' ||
+                      status == 'waiting') ...[
                     const SizedBox(height: 12),
                     LuxoraGhostButton(
                       label: 'Annuler la course',
@@ -458,31 +463,83 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    final bookingId = ref.read(bookingProvider).bookingId;
+    final service = ref.read(bookingActionsServiceProvider);
+    var fee = 0;
+    if (bookingId != null) {
+      try {
+        fee = await service.previewCancelFee(bookingId);
+      } catch (_) {}
+    }
+    if (!context.mounted) return;
+
+    const reasons = [
+      'Changement de plan',
+      'Chauffeur trop long',
+      'Erreur de réservation',
+      'Autre',
+    ];
+    var reason = reasons.first;
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: LuxoraColors.graphite,
-        title: const Text('Annuler la course ?'),
-        content: const Text(
-          'Le chauffeur sera notifié de l\'annulation.',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: LuxoraColors.graphite,
+          title: const Text('Annuler la course ?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                fee > 0
+                    ? "Des frais d'annulation de ${PricingService.format(fee)} "
+                        "s'appliquent, car votre chauffeur est déjà engagé."
+                    : 'Annulation gratuite.',
+              ),
+              const SizedBox(height: 12),
+              for (final r in reasons)
+                RadioListTile<String>(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(r),
+                  value: r,
+                  groupValue: reason,
+                  onChanged: (v) => setLocal(() => reason = v ?? reason),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Non'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Oui, annuler'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Non'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Oui, annuler'),
-          ),
-        ],
       ),
     );
 
-    if (confirmed == true && context.mounted) {
-      ref.read(bookingProvider.notifier).reset();
-      context.go(RouteNames.home);
+    if (confirmed != true) return;
+    if (bookingId != null) {
+      try {
+        await service.cancelByClient(bookingId, reason, fee);
+      } catch (e) {
+        debugPrint('cancelByClient error: $e');
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("L'annulation a échoué. Réessayez.")),
+          );
+        }
+        return;
+      }
     }
+    if (!context.mounted) return;
+    ref.read(bookingProvider.notifier).reset();
+    context.go(RouteNames.home);
   }
 }
 

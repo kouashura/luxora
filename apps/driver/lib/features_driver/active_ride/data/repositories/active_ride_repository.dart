@@ -67,6 +67,8 @@ class ActiveRideRepository {
       'updatedAt': FieldValue.serverTimestamp(),
       if (status == ActiveRideStatus.inProgress)
         'waitingEndedAt': FieldValue.serverTimestamp(),
+      if (status == ActiveRideStatus.arrived)
+        'arrivedAt': FieldValue.serverTimestamp(),
     });
   }
 

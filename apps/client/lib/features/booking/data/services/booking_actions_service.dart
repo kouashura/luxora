@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/services/pricing_service.dart';
+
 /// Service pour les actions booking : paiement, notation, attente.
 class BookingActionsService {
   BookingActionsService(this._firestore);
@@ -43,6 +45,28 @@ class BookingActionsService {
       debugPrint('❌ rateDriver error: $e');
       rethrow;
     }
+  }
+
+  /// Frais d'annulation si le client annule maintenant (lecture seule).
+  Future<int> previewCancelFee(String bookingId) async {
+    final snap = await _firestore.collection('bookings').doc(bookingId).get();
+    final d = snap.data() ?? {};
+    return const PricingService().cancellationFee(
+      status: (d['status'] as String?) ?? 'pending',
+      acceptedAt: (d['acceptedAt'] as Timestamp?)?.toDate(),
+    );
+  }
+
+  /// Annulation par le client : enregistre le motif et les frais annonces.
+  Future<void> cancelByClient(String bookingId, String reason, int fee) async {
+    await _firestore.collection('bookings').doc(bookingId).update({
+      'status': 'cancelled',
+      'cancelledBy': 'client',
+      'cancelReason': reason,
+      'cancellationFee': fee,
+      'cancelledAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Démarre le compte de temps d'attente.
