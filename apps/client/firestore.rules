@@ -2,48 +2,124 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ─── Utilisateurs ────────────────────────────────
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isDriver() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/drivers/$(request.auth.uid));
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ─── Utilisateurs (client) : tout est privé ───────
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-
-      // ─── Favoris ─────────────────────────────────
-      match /favorite_drivers/{driverId} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
-      }
-
-      // ─── Documents KYC ───────────────────────────
-      match /documents/{docId} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
-      }
-
-      // ─── Notifications ───────────────────────────
-      match /notifications/{notifId} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if isOwner(uid);
+      match /{sub=**} {
+        allow read, write: if isOwner(uid);
       }
     }
 
-    // ─── Chauffeurs (lecture publique) ──────────────
+    // ─── Chauffeurs ───────────────────────────────────
     match /drivers/{driverId} {
-      allow read: if request.auth != null;
+      allow read: if signedIn();
+      allow create, update: if isOwner(driverId);
+      allow delete: if false;
+      match /{sub=**} {
+        allow read, write: if isOwner(driverId);
+      }
+    }
+
+    // ─── Courses ──────────────────────────────────────
+    match /bookings/{bookingId} {
+
+      allow read: if signedIn() && (
+        resource.data.clientId == request.auth.uid ||
+        resource.data.driverId == request.auth.uid ||
+        (resource.data.status == 'pending' && isDriver())
+      );
+
+      allow create: if signedIn()
+        && request.resource.data.clientId == request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      allow update: if signedIn() && (
+
+        // Client propriétaire : jamais le prix, le chauffeur ni la position
+        (resource.data.clientId == request.auth.uid
+          && !changed().hasAny([
+            'clientId', 'driverId', 'driverName', 'driverPhone',
+            'driverVehicle', 'driverPlate', 'driverRating',
+            'driverLocation', 'driverLocationUpdatedAt',
+            'acceptedAt', 'arrivedAt', 'waitingEndedAt', 'completedAt',
+            'estimatedPrice', 'quotedPrice', 'finalPrice',
+            'commissionRate', 'commissionAmount',
+            'waitingCost', 'waitingMinutes',
+            'pauseCost', 'pauseSeconds', 'pausedAt',
+            'declinedBy', 'createdAt'
+          ])
+          && (!changed().hasAny(['status'])
+              || (request.resource.data.status in ['cancelled', 'waiting']
+                  && !(resource.data.status in ['completed', 'cancelled']))))
+
+        ||
+
+        // Chauffeur assigné : jamais le client, le prix de base ni la note
+        (resource.data.get('driverId', null) == request.auth.uid
+          && !changed().hasAny([
+            'clientId', 'estimatedPrice', 'commissionRate',
+            'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt'
+          ]))
+
+        ||
+
+        // Acceptation d'une course en attente
+        (isDriver()
+          && resource.data.status == 'pending'
+          && request.resource.data.status == 'accepted'
+          && request.resource.data.driverId == request.auth.uid
+          && !(request.auth.uid in resource.data.get('declinedBy', []))
+          && changed().hasOnly([
+            'driverId', 'status', 'acceptedAt', 'driverLocation',
+            'driverLocationUpdatedAt', 'driverName', 'driverPhone',
+            'driverVehicle', 'driverPlate', 'driverRating'
+          ]))
+
+        ||
+
+        // Refus d'une course en attente
+        (isDriver()
+          && resource.data.status == 'pending'
+          && changed().hasOnly(['declinedBy']))
+      );
+
+      allow delete: if false;
+    }
+
+    // ─── À resserrer plus tard (structure non vue) ────
+    // TODO : limiter aux participants une fois les fichiers examinés
+    match /conversations/{document=**} {
+      allow read, write: if signedIn();
+    }
+    match /support_chats/{document=**} {
+      allow read, write: if signedIn();
+    }
+    match /support_tickets/{document=**} {
+      allow read, write: if signedIn();
+    }
+    match /payouts/{document=**} {
+      allow read, write: if signedIn();
+    }
+
+    // ─── Offres Luxora (lecture seule, editees depuis la console) ───
+    match /offers/{offerId} {
+      allow read: if signedIn();
       allow write: if false;
     }
 
-    // ─── Bookings ───────────────────────────────────
-    match /bookings/{bookingId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // ─── Conversations ──────────────────────────────
-    match /conversations/{convId} {
-      allow read, write: if request.auth != null;
-      match /messages/{messageId} {
-        allow read, write: if request.auth != null;
-      }
-    }
-
-    // ─── Notifications globales ─────────────────────
+    // ─── Notifications globales ───────────────────────
     match /notifications/{notifId} {
-      allow read: if request.auth != null;
+      allow read: if signedIn();
       allow write: if false;
     }
   }

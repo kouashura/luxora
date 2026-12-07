@@ -14,6 +14,8 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/booking_provider.dart';
 import '../../../../core/services/pricing_service.dart';
 import '../providers/booking_price_provider.dart';
+import '../providers/destination_provider.dart';
+import 'package:latlong2/latlong.dart';
 import '../widgets/price_detail_card.dart';
 import '../widgets/booking_progress.dart';
 import '../widgets/price_elegant_row.dart';
@@ -30,6 +32,23 @@ class _RideConfirmationPageState
     extends ConsumerState<RideConfirmationPage> {
   bool _isSubmitting = false;
 
+  /// Distance estimée à vol d'oiseau (+30 % de détour) quand l'itinéraire échoue.
+  static double _fallbackKm(LatLng from, LatLng? to) {
+    if (to == null) return 0;
+    final m = const Distance().as(LengthUnit.Meter, from, to);
+    return m / 1000 * 1.3;
+  }
+
+  PriceBreakdown? _fallbackQuote(String vehicleId, LatLng from, LatLng? to) {
+    if (to == null) return null;
+    final km = _fallbackKm(from, to);
+    return ref.read(pricingServiceProvider).quote(
+          distanceKm: km,
+          durationMin: km / 25 * 60,
+          vehicleId: vehicleId,
+        );
+  }
+
   Future<void> _confirm() async {
     final bookingState = ref.read(bookingProvider);
     final vehicles = ref.read(vehicleClassesProvider);
@@ -38,10 +57,15 @@ class _RideConfirmationPageState
       orElse: () => vehicles.first,
     );
 
-    final quote = ref.read(bookingQuoteProvider(vehicle.id));
+    final quote = ref.read(bookingQuoteProvider(vehicle.id)) ??
+        _fallbackQuote(
+          vehicle.id,
+          ref.read(selectedPickupProvider),
+          ref.read(selectedDestinationProvider)?.latLng,
+        );
     if (quote == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Calcul du prix en cours, patientez.')),
+        const SnackBar(content: Text('Prix indisponible : choisissez une destination.')),
       );
       return;
     }
@@ -93,9 +117,15 @@ class _RideConfirmationPageState
       orElse: () => vehicles.first,
     );
 
-    final quote = ref.watch(bookingQuoteProvider(vehicle.id));
+    final pickNow = ref.watch(selectedPickupProvider);
+    final destNow = ref.watch(selectedDestinationProvider)?.latLng;
+    final realQuote = ref.watch(bookingQuoteProvider(vehicle.id));
+    final quote = realQuote ?? _fallbackQuote(vehicle.id, pickNow, destNow);
+    final approximate = realQuote == null && quote != null;
     final route = ref.watch(bookingRouteProvider).valueOrNull;
-    final km = route == null ? 0.0 : route.distanceMeters / 1000;
+    final km = route == null
+        ? _fallbackKm(pickNow, destNow)
+        : route.distanceMeters / 1000;
     final rideMin = route == null ? 18 : (route.durationSeconds / 60).round();
     final offer = ref.watch(bookingOfferProvider);
     final estimatedPrice = quote == null
@@ -243,7 +273,7 @@ class _RideConfirmationPageState
 
                   Center(
                     child: Text(
-                      'Durée estimée · ${estimatedDuration.inMinutes} min',
+                      'Durée estimée · ${estimatedDuration.inMinutes} min${approximate ? ' · prix approximatif' : ''}',
                       style: LuxoraTextStyles.caption,
                     ),
                   ),

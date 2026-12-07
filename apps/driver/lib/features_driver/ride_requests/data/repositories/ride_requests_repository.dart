@@ -57,10 +57,38 @@ class RideRequestsRepository {
       if (m['rating'] is num) data['driverRating'] = m['rating'];
     } catch (_) {}
 
-    await _firestore.collection('bookings').doc(bookingId).set(
-      data,
-      SetOptions(merge: true),
-    );
+    // Un chauffeur ne peut pas cumuler deux courses.
+    final active = await _firestore
+        .collection('bookings')
+        .where('driverId', isEqualTo: driverId)
+        .where('status', whereIn: [
+          'accepted',
+          'driver_arriving',
+          'arrived',
+          'waiting',
+          'in_progress',
+        ])
+        .limit(1)
+        .get();
+    if (active.docs.isNotEmpty) {
+      throw StateError('Vous avez déjà une course en cours.');
+    }
+
+    // Acceptation atomique : seulement si la course est encore en attente.
+    final ref = _firestore.collection('bookings').doc(bookingId);
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final cur = snap.data();
+      if (cur == null) throw StateError('Course introuvable.');
+      if (cur['status'] != 'pending') {
+        throw StateError("Cette course n'est plus disponible.");
+      }
+      final declined = (cur['declinedBy'] as List?) ?? const [];
+      if (declined.contains(driverId)) {
+        throw StateError('Vous avez refusé cette course.');
+      }
+      tx.set(ref, data, SetOptions(merge: true));
+    });
   }
 
   Future<void> declineRide({

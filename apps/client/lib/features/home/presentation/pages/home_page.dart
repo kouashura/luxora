@@ -1,23 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 
 import '../../../../app/router/route_names.dart';
-import '../../../../design_system/components/media/luxora_map.dart';
 import '../../../../design_system/foundations/colors/luxora_colors.dart';
-import '../../../../design_system/foundations/spacing/luxora_radii.dart';
 import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
 import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../design_system/layouts/luxora_scaffold.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/home_provider.dart';
-import '../providers/map_provider.dart';
 import '../widgets/booking_hero_card.dart';
 import '../widgets/concierge_banner.dart';
 import '../widgets/greeting_header.dart';
 import '../widgets/greeting_section.dart';
+import '../widgets/offers_section.dart';
 import '../widgets/recent_destinations.dart';
 import '../widgets/service_shortcuts.dart';
 
@@ -31,8 +27,6 @@ class HomePage extends ConsumerWidget {
     final userName = ref.watch(userNameProvider);
     final initials = ref.watch(userInitialsProvider);
     final recent = ref.watch(recentDestinationsProvider);
-    final currentPos = ref.watch(currentPositionProvider);
-    final mapZoom = ref.watch(mapZoomProvider);
 
     return LuxoraScaffold(
         scrollable: false,
@@ -73,84 +67,7 @@ class HomePage extends ConsumerWidget {
 
                 const SizedBox(height: LuxoraSpacing.sectionGap),
 
-                // ─── Carte ─────────────────────────────
-                _SectionTitle(label: l10n.homeSectionAround),
-                const SizedBox(height: 16),
-                ClipRRect(
-                  borderRadius: LuxoraRadii.brLg,
-                  child: SizedBox(
-                    height: 220,
-                    child: Stack(
-                      children: [
-                        LuxoraMap(
-                          center: currentPos,
-                          initialZoom: mapZoom,
-                          markers: [
-                            Marker(
-                              point: currentPos,
-                              width: 44,
-                              height: 44,
-                              child: const LuxoraMapMarker(
-                                icon: Icons.my_location_rounded,
-                              ),
-                            ),
-                            Marker(
-                              point: const LatLng(5.3197, -4.0188),
-                              width: 36,
-                              height: 36,
-                              child: const LuxoraMapMarker(
-                                icon: Icons.location_on_rounded,
-                                isPrimary: false,
-                                size: 36,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Positioned(
-                          left: 16,
-                          bottom: 16,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: LuxoraColors.obsidian.withOpacity(0.85),
-                              borderRadius: LuxoraRadii.brPill,
-                              border: Border.all(
-                                color: LuxoraColors.dividerGold,
-                                width: 0.5,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: LuxoraColors.champagne,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Abidjan · Plateau',
-                                  style: LuxoraTextStyles.caption.copyWith(
-                                    color: LuxoraColors.textPrimary,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: LuxoraSpacing.sectionGap),
+                const OffersSection(),
 
                 // ─── Services ──────────────────────────
                 _SectionTitle(label: l10n.homeSectionServices),

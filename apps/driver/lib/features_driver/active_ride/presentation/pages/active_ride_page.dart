@@ -24,6 +24,7 @@ import '../providers/ride_route_provider.dart';
 import '../widgets/ride_actions_bar.dart';
 import '../widgets/pause_widgets.dart';
 import '../widgets/cancel_widgets.dart';
+import '../widgets/confirm_complete.dart';
 import '../../../../../core/services/providers/driver_location_providers.dart';
 
 const int _kWaitingRate = 500;
@@ -633,7 +634,10 @@ class _FloatingRideAction extends ConsumerWidget {
     if (st == ActiveRideStatus.inProgress) {
       label = 'Terminer la course';
       icon = Icons.check_rounded;
-      action = () => notifier.completeRide(ride.bookingId);
+      action = () async {
+        if (!await confirmCompleteRide(context)) return;
+        await notifier.completeRide(ride.bookingId);
+      };
     } else if (st == ActiveRideStatus.driverArriving) {
       label = 'Je suis arrivé';
       icon = Icons.location_on_rounded;

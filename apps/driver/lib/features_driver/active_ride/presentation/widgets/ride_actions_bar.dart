@@ -5,6 +5,7 @@ import '../../../../../design_system/components/buttons/luxora_primary_button.da
 import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../domain/entities/active_ride.dart';
 import '../providers/active_ride_provider.dart';
+import 'confirm_complete.dart';
 
 class RideActionsBar extends ConsumerWidget {
   const RideActionsBar({super.key, required this.ride});
@@ -84,6 +85,7 @@ class RideActionsBar extends ConsumerWidget {
           label: 'Terminer la course',
           icon: Icons.check_rounded,
           onPressed: () async {
+            if (!await confirmCompleteRide(context)) return;
             await ref
                 .read(rideFlowProvider.notifier)
                 .completeRide(ride.bookingId);

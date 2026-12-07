@@ -73,68 +73,99 @@ class ActiveRideRepository {
   }
 
   Future<void> completeRide(String bookingId) async {
-    // Récupère le booking pour calculer commission + attente
-    final snap = await _firestore.collection('bookings').doc(bookingId).get();
-    final data = snap.data() ?? {};
+    final bookingRef = _firestore.collection('bookings').doc(bookingId);
 
-    final driverId = data['driverId'] as String?;
-    final price = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
-    final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
+    await _firestore.runTransaction((tx) async {
+      // ── Lectures (toutes avant les écritures) ──
+      final snap = await tx.get(bookingRef);
+      final data = snap.data();
+      if (data == null) throw StateError('Course introuvable.');
 
-    // Calcul attente
-    final waitingStartedAt = (data['waitingStartedAt'] as Timestamp?)?.toDate();
-    int waitingMinutes = 0;
-    double waitingCost = 0;
+      final current = data['status'] as String?;
+      if (current == 'completed') return; // déjà clôturée : rien à refaire
+      if (current != 'in_progress') {
+        throw StateError("La course n'est pas en cours.");
+      }
 
-    if (waitingStartedAt != null) {
-      final endedAt = (data['waitingEndedAt'] as Timestamp?)?.toDate();
-      var waitEnd = endedAt ?? DateTime.now();
-      if (waitEnd.isBefore(waitingStartedAt)) waitEnd = waitingStartedAt;
-      waitingMinutes = waitEnd.difference(waitingStartedAt).inMinutes;
-      final freeWait = (data['freeWaitMinutes'] as num?)?.toInt() ?? 3;
-      final waitRate = (data['waitPerMinute'] as num?)?.toDouble() ?? 500.0;
-      final billed = (waitingMinutes - freeWait).clamp(0, 9999);
-      waitingCost = billed * waitRate;
-    }
+      final driverId = data['driverId'] as String?;
+      final price = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
+      final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
 
-    // Pauses (cumulees, la pause en cours est comptee jusqu'a maintenant)
-    var pauseSeconds = (data['pauseSeconds'] as num?)?.toInt() ?? 0;
-    final pausedAt = (data['pausedAt'] as Timestamp?)?.toDate();
-    if (pausedAt != null) {
-      final extra = DateTime.now().difference(pausedAt).inSeconds;
-      if (extra > 0) pauseSeconds += extra;
-    }
-    final pauseCost = pauseCostWith(
-      pauseSeconds,
-      freeMinutes:
-          (data['freePauseMinutes'] as num?)?.toInt() ?? kFreePauseMinutes,
-      rate: (data['pausePerMinute'] as num?)?.toDouble() ??
-          kPauseRatePerMinute,
-    );
+      DocumentReference<Map<String, dynamic>>? driverRef;
+      double driverBalance = 0;
+      if (driverId != null) {
+        driverRef = _firestore.collection('drivers').doc(driverId);
+        final dSnap = await tx.get(driverRef);
+        if (!dSnap.exists) throw StateError('Chauffeur introuvable.');
+        driverBalance =
+            (dSnap.data()?['walletBalance'] as num?)?.toDouble() ?? 0;
+      }
 
-    final finalPrice = price + waitingCost + pauseCost;
-    final commission = finalPrice * rate;
+      // ── Attente ──
+      final waitingStartedAt =
+          (data['waitingStartedAt'] as Timestamp?)?.toDate();
+      int waitingMinutes = 0;
+      double waitingCost = 0;
+      if (waitingStartedAt != null) {
+        final endedAt = (data['waitingEndedAt'] as Timestamp?)?.toDate();
+        var waitEnd = endedAt ?? DateTime.now();
+        if (waitEnd.isBefore(waitingStartedAt)) waitEnd = waitingStartedAt;
+        waitingMinutes = waitEnd.difference(waitingStartedAt).inMinutes;
+        final freeWait = (data['freeWaitMinutes'] as num?)?.toInt() ?? 3;
+        final waitRate = (data['waitPerMinute'] as num?)?.toDouble() ?? 500.0;
+        final billed = (waitingMinutes - freeWait).clamp(0, 9999);
+        waitingCost = billed * waitRate;
+      }
 
-    // Met à jour le booking
-    await _firestore.collection('bookings').doc(bookingId).update({
-      'status': 'completed',
-      'completedAt': FieldValue.serverTimestamp(),
-      'waitingMinutes': waitingMinutes,
-      'waitingCost': waitingCost,
-      'pauseSeconds': pauseSeconds,
-      'pauseCost': pauseCost,
-      'pausedAt': FieldValue.delete(),
-      'finalPrice': finalPrice,
-    });
-
-    // Débite la commission du portefeuille
-    if (driverId != null && commission > 0) {
-      await _walletRepo.debitCommission(
-        driverId: driverId,
-        amount: commission,
-        bookingId: bookingId,
+      // ── Pauses (la pause en cours est comptée jusqu'à maintenant) ──
+      var pauseSeconds = (data['pauseSeconds'] as num?)?.toInt() ?? 0;
+      final pausedAt = (data['pausedAt'] as Timestamp?)?.toDate();
+      if (pausedAt != null) {
+        final extra = DateTime.now().difference(pausedAt).inSeconds;
+        if (extra > 0) pauseSeconds += extra;
+      }
+      final pauseCost = pauseCostWith(
+        pauseSeconds,
+        freeMinutes:
+            (data['freePauseMinutes'] as num?)?.toInt() ?? kFreePauseMinutes,
+        rate: (data['pausePerMinute'] as num?)?.toDouble() ??
+            kPauseRatePerMinute,
       );
-    }
+
+      final finalPrice = price + waitingCost + pauseCost;
+      final commission = finalPrice * rate;
+
+      // ── Écritures ──
+      tx.update(bookingRef, {
+        'status': 'completed',
+        'completedAt': FieldValue.serverTimestamp(),
+        'waitingMinutes': waitingMinutes,
+        'waitingCost': waitingCost,
+        'pauseSeconds': pauseSeconds,
+        'pauseCost': pauseCost,
+        'pausedAt': FieldValue.delete(),
+        'finalPrice': finalPrice,
+        'commissionAmount': commission,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (driverRef != null && commission > 0) {
+        final newBalance = driverBalance - commission;
+        tx.update(driverRef, {
+          'walletBalance': newBalance,
+          'lastWalletUpdate': FieldValue.serverTimestamp(),
+        });
+        tx.set(driverRef.collection('walletTransactions').doc(), {
+          'type': 'debit',
+          'amount': commission,
+          'source': 'commission',
+          'description': 'Commission LUXORA',
+          'balanceAfter': newBalance,
+          'bookingId': bookingId,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+    });
   }
 
   String _statusToFirestore(ActiveRideStatus status) {

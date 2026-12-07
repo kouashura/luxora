@@ -22,3 +22,6 @@ Thumbs.db
 .backup/
 *.jks
 **/key.properties
+*.bak
+*.bak[0-9]
+*.repo-backup
