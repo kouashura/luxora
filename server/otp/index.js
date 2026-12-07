@@ -7,10 +7,16 @@ const {
   FIREBASE_SERVICE_ACCOUNT, OTP_SECRET, WA_TOKEN, WA_PHONE_NUMBER_ID,
   WA_TEMPLATE = "luxora_otp", WA_LANG = "fr", GRAPH_VERSION = "v21.0",
   OTP_DRY_RUN = "false", REQUIRE_APPCHECK = "false", PORT = "3000",
+  WA_BUTTON = "true",
 } = process.env;
 
 if (!FIREBASE_SERVICE_ACCOUNT || !OTP_SECRET) {
   console.error("Variables manquantes : FIREBASE_SERVICE_ACCOUNT, OTP_SECRET");
+  process.exit(1);
+}
+
+if (OTP_DRY_RUN !== "true" && (!WA_TOKEN || !WA_PHONE_NUMBER_ID)) {
+  console.error("Mode reel : WA_TOKEN et WA_PHONE_NUMBER_ID requis (ou OTP_DRY_RUN=true)");
   process.exit(1);
 }
 
@@ -61,13 +67,22 @@ async function sendWhatsApp(phone, code) {
           language: { code: WA_LANG },
           components: [
             { type: "body", parameters: [{ type: "text", text: code }] },
-            { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] },
+            ...(WA_BUTTON === "false" ? [] : [
+              { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] },
+            ]),
           ],
         },
       }),
     }
   );
-  if (!r.ok) throw new Error(`whatsapp ${r.status} ${await r.text()}`);
+  if (!r.ok) {
+    let info = "";
+    try {
+      const j = await r.json();
+      info = `${j.error?.code} ${j.error?.message}`;
+    } catch {}
+    throw new Error(`whatsapp ${r.status} ${info}`);
+  }
 }
 
 app.get("/", (_req, res) => res.send("ok"));
