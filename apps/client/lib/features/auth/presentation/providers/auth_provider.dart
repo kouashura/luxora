@@ -1,8 +1,13 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/providers/observability_providers.dart';
 
+import '../../../../core/firebase/firebase_auth_service.dart';
+import '../../data/datasources/otp_api.dart';
 import '../../data/repositories/mock_auth_repository.dart';
+import '../../data/repositories/whatsapp_auth_repository.dart';
 import '../../domain/entities/user_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
 
@@ -11,7 +16,7 @@ import '../../domain/repositories/auth_repository.dart';
 ///
 /// Passe à `false` une fois Firebase Blaze activé.
 /// ─────────────────────────────────────────────────────────
-const bool useMockAuth = true;
+const bool useMockAuth = bool.fromEnvironment('MOCK_AUTH');
 
 // ─── Repository (mock actuellement) ───────────────────────
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -23,10 +28,9 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
     return repo;
   }
 
-  // Firebase — désactivé pour l'instant
-  throw UnimplementedError(
-    'Firebase Auth nécessite le plan Blaze. '
-    'Passe useMockAuth à true ou active Blaze.',
+  return WhatsappAuthRepository(
+    authService: FirebaseAuthService(FirebaseAuth.instance),
+    firestore: FirebaseFirestore.instance,
   );
 });
 
@@ -108,6 +112,30 @@ class OtpFlowNotifier extends StateNotifier<OtpFlowState> {
 
   String _humanizeError(Object e) {
     final msg = e.toString();
+    if (e is OtpApiException) {
+      switch (e.code) {
+        case 'wrong_code':
+          return 'Code incorrect. Vérifiez et réessayez.';
+        case 'expired':
+          return 'Code expiré. Demandez un nouveau code.';
+        case 'too_many_attempts':
+          return "Trop d'essais. Demandez un nouveau code.";
+        case 'too_soon':
+          return 'Patientez ${e.retryAfter ?? 60} secondes avant de redemander un code.';
+        case 'too_many':
+          return 'Trop de demandes. Réessayez dans une heure.';
+        case 'invalid_phone':
+          return 'Numéro de téléphone invalide.';
+        case 'send_failed':
+          return 'Envoi WhatsApp impossible. Réessayez dans un instant.';
+        case 'network':
+          return 'Connexion impossible. Vérifiez votre réseau.';
+        case 'not_configured':
+          return 'Service de connexion non configuré.';
+        default:
+          return 'Une erreur est survenue. Réessayez.';
+      }
+    }
     if (msg.contains('incorrect')) {
       return 'Code incorrect. Utilisez 123456 pour tester.';
     }

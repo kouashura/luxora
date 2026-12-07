@@ -50,6 +50,7 @@ class OtpVerificationPage extends ConsumerWidget {
 
             const SizedBox(height: 32),
 
+            if (useMockAuth)
             Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: 16,
@@ -95,7 +96,7 @@ class OtpVerificationPage extends ConsumerWidget {
                 if (!context.mounted) return;
 
                 if (ok) {
-                  await AnonymousAuthHelper.ensureSignedIn();
+                  if (useMockAuth) await AnonymousAuthHelper.ensureSignedIn();
                   if (context.mounted) {
                     context.go(RouteNames.home);
                   }
@@ -117,10 +118,19 @@ class OtpVerificationPage extends ConsumerWidget {
                 label: l10n.otpResend,
                 onPressed: flowState.isLoading
                     ? null
-                    : () {
-                        ref
+                    : () async {
+                        final ok = await ref
                             .read(otpFlowProvider.notifier)
                             .sendOtp(flowState.phoneNumber ?? '');
+                        if (!context.mounted) return;
+                        final err = ref.read(otpFlowProvider).error;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(ok
+                                ? 'Un nouveau code vous a été envoyé sur WhatsApp.'
+                                : (err ?? 'Envoi impossible.')),
+                          ),
+                        );
                       },
               ),
             ),
