@@ -4,20 +4,27 @@ import admin from "firebase-admin";
 import rateLimit from "express-rate-limit";
 
 const {
-  FIREBASE_SERVICE_ACCOUNT, OTP_SECRET, WA_TOKEN, WA_PHONE_NUMBER_ID,
-  WA_TEMPLATE = "luxora_otp", WA_LANG = "fr", GRAPH_VERSION = "v21.0",
+  FIREBASE_SERVICE_ACCOUNT, OTP_SECRET,
+  WA_TOKEN, WA_PHONE_NUMBER_ID,
+  WA_TEMPLATE = "luxora_otp", WA_LANG = "fr", GRAPH_VERSION = "v25.0",
+  WA_BUTTON = "true", WHATSAPP_ENABLED = "false",
+  RESEND_API_KEY, MAIL_FROM = "Luxora <no-reply@mail.shurahr.com>",
   OTP_DRY_RUN = "false", REQUIRE_APPCHECK = "false", PORT = "3000",
-  WA_BUTTON = "true",
 } = process.env;
 
 if (!FIREBASE_SERVICE_ACCOUNT || !OTP_SECRET) {
   console.error("Variables manquantes : FIREBASE_SERVICE_ACCOUNT, OTP_SECRET");
   process.exit(1);
 }
-
-if (OTP_DRY_RUN !== "true" && (!WA_TOKEN || !WA_PHONE_NUMBER_ID)) {
-  console.error("Mode reel : WA_TOKEN et WA_PHONE_NUMBER_ID requis (ou OTP_DRY_RUN=true)");
-  process.exit(1);
+if (OTP_DRY_RUN !== "true") {
+  if (!RESEND_API_KEY) {
+    console.error("Mode reel : RESEND_API_KEY requis (ou OTP_DRY_RUN=true)");
+    process.exit(1);
+  }
+  if (WHATSAPP_ENABLED === "true" && (!WA_TOKEN || !WA_PHONE_NUMBER_ID)) {
+    console.error("WHATSAPP_ENABLED=true : WA_TOKEN et WA_PHONE_NUMBER_ID requis");
+    process.exit(1);
+  }
 }
 
 admin.initializeApp({
@@ -31,10 +38,24 @@ app.use(express.json({ limit: "2kb" }));
 app.use(rateLimit({ windowMs: 60_000, limit: 30 }));
 
 const E164 = /^\+[1-9]\d{7,14}$/;
-const hash = (phone, code) =>
-  crypto.createHmac("sha256", OTP_SECRET).update(`${phone}:${code}`).digest("hex");
-const docFor = (phone) =>
-  db.collection("otp_requests").doc(crypto.createHash("sha256").update(phone).digest("hex"));
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+// Identifie la demande : canal "email" ou "whatsapp" (par défaut).
+function identify(body) {
+  if (body?.channel === "email") {
+    const email = String(body?.email || "").trim().toLowerCase();
+    if (email.length > 254 || !EMAIL.test(email)) return null;
+    return { channel: "email", key: `email:${email}`, email };
+  }
+  const phone = String(body?.phone || "").trim();
+  if (!E164.test(phone)) return null;
+  return { channel: "whatsapp", key: `phone:${phone}`, phone };
+}
+
+const hash = (key, code) =>
+  crypto.createHmac("sha256", OTP_SECRET).update(`${key}:${code}`).digest("hex");
+const docFor = (key) =>
+  db.collection("otp_requests").doc(crypto.createHash("sha256").update(key).digest("hex"));
 const h = (fn) => (req, res) =>
   fn(req, res).catch((e) => { console.error(e); res.status(500).json({ error: "server" }); });
 
@@ -49,10 +70,6 @@ async function checkAppCheck(req, res, next) {
 }
 
 async function sendWhatsApp(phone, code) {
-  if (OTP_DRY_RUN === "true") {
-    console.log(`[DRY RUN] code pour ${phone} : ${code}`);
-    return;
-  }
   const r = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${WA_PHONE_NUMBER_ID}/messages`,
     {
@@ -85,13 +102,74 @@ async function sendWhatsApp(phone, code) {
   }
 }
 
+async function sendEmail(to, code) {
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: MAIL_FROM,
+      to: [to],
+      subject: `Votre code Luxora : ${code}`,
+      text:
+        `Votre code de vérification Luxora est ${code}.\n\n` +
+        `Il est valable 5 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.`,
+      html:
+        `<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto">` +
+        `<p>Votre code de vérification Luxora :</p>` +
+        `<p style="font-size:32px;letter-spacing:6px;font-weight:bold">${code}</p>` +
+        `<p style="color:#666">Il est valable 5 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.</p>` +
+        `</div>`,
+    }),
+  });
+  if (!r.ok) {
+    let info = "";
+    try {
+      const j = await r.json();
+      info = `${j.name} ${j.message}`;
+    } catch {}
+    throw new Error(`email ${r.status} ${info}`);
+  }
+}
+
+async function sendCode(id, code) {
+  if (OTP_DRY_RUN === "true") {
+    console.log(`[DRY RUN] code pour ${id.key} : ${code}`);
+    return;
+  }
+  if (id.channel === "email") return sendEmail(id.email, code);
+  return sendWhatsApp(id.phone, code);
+}
+
+async function userFor(id) {
+  const auth = admin.auth();
+  if (id.channel === "email") {
+    try {
+      return { user: await auth.getUserByEmail(id.email), isNewUser: false };
+    } catch (e) {
+      if (e.code !== "auth/user-not-found") throw e;
+    }
+    const user = await auth.createUser({ email: id.email, emailVerified: true });
+    return { user, isNewUser: true };
+  }
+  try {
+    return { user: await auth.getUserByPhoneNumber(id.phone), isNewUser: false };
+  } catch (e) {
+    if (e.code !== "auth/user-not-found") throw e;
+  }
+  const user = await auth.createUser({ phoneNumber: id.phone });
+  return { user, isNewUser: true };
+}
+
 app.get("/", (_req, res) => res.send("ok"));
 
 app.post("/otp/request", checkAppCheck, h(async (req, res) => {
-  const phone = String(req.body?.phone || "").trim();
-  if (!E164.test(phone)) return res.status(400).json({ error: "invalid_phone" });
+  const id = identify(req.body);
+  if (!id) return res.status(400).json({ error: id === null && req.body?.channel === "email" ? "invalid_email" : "invalid_phone" });
+  if (id.channel === "whatsapp" && OTP_DRY_RUN !== "true" && WHATSAPP_ENABLED !== "true") {
+    return res.status(400).json({ error: "channel_disabled" });
+  }
 
-  const ref = docFor(phone);
+  const ref = docFor(id.key);
   const now = Date.now();
   const d = (await ref.get()).data() || {};
   const inWindow = d.windowStart && now - d.windowStart < 3_600_000;
@@ -108,13 +186,13 @@ app.post("/otp/request", checkAppCheck, h(async (req, res) => {
 
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
   try {
-    await sendWhatsApp(phone, code);
+    await sendCode(id, code);
   } catch (e) {
     console.error(e.message);
     return res.status(502).json({ error: "send_failed" });
   }
   await ref.set({
-    codeHash: hash(phone, code),
+    codeHash: hash(id.key, code),
     expiresAt: now + 300_000,
     attempts: 0,
     lastSentAt: now,
@@ -125,12 +203,12 @@ app.post("/otp/request", checkAppCheck, h(async (req, res) => {
 }));
 
 app.post("/otp/verify", checkAppCheck, h(async (req, res) => {
-  const phone = String(req.body?.phone || "").trim();
+  const id = identify(req.body);
   const code = String(req.body?.code || "").trim();
-  if (!E164.test(phone) || !/^\d{6}$/.test(code)) {
+  if (!id || !/^\d{6}$/.test(code)) {
     return res.status(400).json({ error: "invalid_input" });
   }
-  const ref = docFor(phone);
+  const ref = docFor(id.key);
   const d = (await ref.get()).data();
   if (!d || !d.codeHash || Date.now() > d.expiresAt) {
     return res.status(400).json({ error: "expired" });
@@ -140,21 +218,14 @@ app.post("/otp/verify", checkAppCheck, h(async (req, res) => {
     return res.status(429).json({ error: "too_many_attempts" });
   }
   const ok = crypto.timingSafeEqual(
-    Buffer.from(hash(phone, code)), Buffer.from(d.codeHash));
+    Buffer.from(hash(id.key, code)), Buffer.from(d.codeHash));
   if (!ok) {
     await ref.update({ attempts: admin.firestore.FieldValue.increment(1) });
     return res.status(400).json({ error: "wrong_code" });
   }
   await ref.update({ codeHash: null, expiresAt: 0 }); // usage unique
 
-  let user, isNewUser = false;
-  try {
-    user = await admin.auth().getUserByPhoneNumber(phone);
-  } catch (e) {
-    if (e.code !== "auth/user-not-found") throw e;
-    user = await admin.auth().createUser({ phoneNumber: phone });
-    isNewUser = true;
-  }
+  const { user, isNewUser } = await userFor(id);
   const token = await admin.auth().createCustomToken(user.uid);
   res.json({ token, isNewUser });
 }));
