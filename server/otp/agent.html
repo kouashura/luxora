@@ -25,8 +25,9 @@ button.ghost{background:#1a1a1d;color:#d8c08a;border:1px solid #333}button:disab
   <div class="row"><span id="who" class="muted"></span><a href="#" id="btnOut" style="color:#d8c08a">Déconnexion</a></div>
   <h2>DEMANDES EN ATTENTE</h2><div id="reqs"></div>
   <h2>RECHARGE MANUELLE</h2>
-  <input id="phone" inputmode="tel" placeholder="Téléphone du chauffeur">
+  <input id="phone" inputmode="tel" placeholder="Nom, plaque ou téléphone">
   <button class="ghost" id="btnFind">Rechercher</button>
+  <div id="list"></div>
   <div id="drv" class="card hide">
     <div id="drvInfo"></div>
     <input id="amount" type="number" inputmode="numeric" placeholder="Montant (F CFA)">
@@ -53,14 +54,18 @@ $("#btnLogin").onclick=async()=>{try{
   const d=await api("/agent/login",{method:"POST",body:JSON.stringify({email:$("#email").value.trim(),password:$("#pass").value})});
   token=d.idToken;sessionStorage.setItem("t",token);$("#who").textContent=d.name;$("#pass").value="";view();refresh()
 }catch(e){flash(e.message)}};
-async function find(phone){
-  const d=await api("/agent/driver?phone="+encodeURIComponent(phone));
-  cur=d;ref=crypto.randomUUID();
+function pick(d){cur=d;ref=crypto.randomUUID();
   $("#drvInfo").replaceChildren(
     el("div",{class:"row"},"Chauffeur",el("b",{},d.name)),
-    el("div",{class:"row"},"Véhicule",d.vehicle+" "+d.plate),
+    el("div",{class:"row"},"Téléphone",d.phone||"non renseigné"),
+    el("div",{class:"row"},"Véhicule",(d.vehicle+" "+d.plate).trim()||"—"),
     el("div",{class:"row"},"Solde actuel",el("b",{},fmt(d.balance))));
-  $("#drv").classList.remove("hide")}
+  $("#list").replaceChildren();$("#drv").classList.remove("hide")}
+async function find(q,id){
+  const r=await api("/agent/drivers?"+(id?"id="+encodeURIComponent(id):"q="+encodeURIComponent(q)));
+  if(r.drivers.length===1)return pick(r.drivers[0]);
+  $("#drv").classList.add("hide");
+  $("#list").replaceChildren(...r.drivers.map(d=>el("button",{class:"ghost",onclick:()=>pick(d)},d.name+" · "+d.plate+(d.phone?" · "+d.phone:""))))}
 $("#btnFind").onclick=async()=>{reqId=null;try{await find($("#phone").value)}catch(e){$("#drv").classList.add("hide");flash(e.message)}};
 for(const a of [2000,5000,10000,20000,50000])
   $("#chips").append(el("button",{class:"ghost",onclick:()=>{$("#amount").value=a}},fmt(a)));
@@ -80,7 +85,7 @@ async function refresh(){
     $("#reqs").replaceChildren(...(r.requests.length?r.requests.map(q=>el("div",{class:"card"},
       el("div",{class:"row"},el("b",{},q.driverName||"Chauffeur"),el("span",{},fmt(q.amount))),
       el("div",{class:"muted"},q.driverPhone),
-      el("button",{onclick:async()=>{try{await find(q.driverPhone);reqId=q.id;$("#amount").value=q.amount}catch(e){flash(e.message)}}},"Traiter"),
+      el("button",{onclick:async()=>{try{await find("",q.driverId);reqId=q.id;$("#amount").value=q.amount}catch(e){flash(e.message)}}},"Traiter"),
       el("button",{class:"ghost",onclick:async()=>{if(confirm("Refuser cette demande ?")){try{await api("/agent/requests/"+q.id+"/reject",{method:"POST"});refresh()}catch(e){flash(e.message)}}}},"Refuser")))
     :[el("div",{class:"muted"},"Aucune demande.")]));
     const h=await api("/agent/history");

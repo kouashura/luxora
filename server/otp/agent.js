@@ -68,16 +68,45 @@ export default function mountAgent(app, { admin, db }) {
   const nameOf = (d) => d.fullName || d.name ||
     [d.firstName, d.lastName].filter(Boolean).join(" ") || "Chauffeur";
 
-  app.get("/agent/driver", auth, wrap(async (req, res) => {
-    const v = variants(req.query.phone);
-    if (!v.length) throw fail(400, "Numéro invalide.");
-    const q = await db.collection("drivers").where("phoneNumber", "in", v).limit(2).get();
-    if (q.empty) throw fail(404, "Aucun chauffeur avec ce numéro.");
-    if (q.size > 1) throw fail(409, "Plusieurs chauffeurs ont ce numéro, contactez l'admin.");
-    const d = q.docs[0].data();
-    res.json({ id: q.docs[0].id, name: nameOf(d), phone: d.phoneNumber || "",
-      vehicle: [d.vehicleBrand, d.vehicleModel].filter(Boolean).join(" "),
-      plate: d.vehiclePlate || "", balance: Number(d.walletBalance) || 0 });
+  const card = (id, d) => ({ id, name: nameOf(d), phone: d.phoneNumber || d.phone || "",
+    vehicle: [d.vehicleBrand, d.vehicleModel].filter(Boolean).join(" "),
+    plate: d.vehiclePlate || "", balance: Number(d.walletBalance) || 0 });
+  const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  app.get("/agent/drivers", auth, wrap(async (req, res) => {
+    if (req.query.id) {
+      const s = await db.collection("drivers").doc(String(req.query.id)).get();
+      if (!s.exists) throw fail(404, "Chauffeur introuvable.");
+      return res.json({ drivers: [card(s.id, s.data())] });
+    }
+    const raw = String(req.query.q || "").trim();
+    if (raw.length < 2) throw fail(400, "Saisissez un nom, une plaque ou un numéro.");
+    const found = new Map();
+    const v = variants(raw);
+    if (v.length) {
+      for (const f of ["phoneNumber", "phone"]) {
+        const q = await db.collection("drivers").where(f, "in", v).limit(5).get();
+        q.docs.forEach((s) => found.set(s.id, s.data()));
+      }
+      if (!found.size) {
+        try {
+          const u = await admin.auth().getUserByPhoneNumber("+225" + raw.replace(/\D/g, "").slice(-10));
+          const s = await db.collection("drivers").doc(u.uid).get();
+          if (s.exists) found.set(s.id, s.data());
+        } catch (_) {}
+      }
+    }
+    if (!found.size) {
+      const n = norm(raw);
+      const all = await db.collection("drivers").limit(500).get();
+      all.docs.forEach((s) => {
+        const d = s.data();
+        if (norm(nameOf(d)).includes(n) || norm(d.vehiclePlate).includes(n)) found.set(s.id, d);
+      });
+    }
+    const drivers = [...found.entries()].slice(0, 15).map(([id, d]) => card(id, d));
+    if (!drivers.length) throw fail(404, "Aucun chauffeur trouvé.");
+    res.json({ drivers });
   }));
 
   app.post("/agent/recharge", auth, wrap(async (req, res) => {
