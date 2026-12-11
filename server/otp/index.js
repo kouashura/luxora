@@ -2,6 +2,7 @@ import express from "express";
 import crypto from "crypto";
 import admin from "firebase-admin";
 import rateLimit from "express-rate-limit";
+import mountWallet from "./wallet.js";
 
 const {
   FIREBASE_SERVICE_ACCOUNT, OTP_SECRET,
@@ -229,5 +230,7 @@ app.post("/otp/verify", checkAppCheck, h(async (req, res) => {
   const token = await admin.auth().createCustomToken(user.uid);
   res.json({ token, isNewUser });
 }));
+
+mountWallet(app, { admin, db });
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));
