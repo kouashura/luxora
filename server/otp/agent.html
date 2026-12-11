@@ -1,0 +1,92 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>LUXORA · Agent</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;font:16px system-ui,sans-serif;background:#0d0d0f;color:#eee}
+main{max-width:520px;margin:0 auto;padding:20px}h1{font-size:20px;letter-spacing:.12em;color:#d8c08a}
+h2{font-size:13px;letter-spacing:.1em;color:#888;margin:22px 0 6px}
+input,button{width:100%;padding:14px;border-radius:10px;border:1px solid #333;background:#1a1a1d;color:#eee;font-size:16px;margin:6px 0}
+button{background:#d8c08a;color:#111;font-weight:600;border:0;cursor:pointer}
+button.ghost{background:#1a1a1d;color:#d8c08a;border:1px solid #333}button:disabled{opacity:.5}
+.card{background:#151518;border:1px solid #262628;border-radius:14px;padding:14px;margin:12px 0}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #222}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chips button{width:auto;padding:10px 14px;margin:0}
+.msg{padding:10px;border-radius:10px;margin:8px 0}.err{background:#3a1515}.ok{background:#12301c}
+.muted{color:#888;font-size:13px}.hide{display:none}
+</style></head><body><main>
+<h1>LUXORA · AGENT</h1>
+<div id="flash"></div>
+<section id="login">
+  <input id="email" type="email" placeholder="Email" autocomplete="username">
+  <input id="pass" type="password" placeholder="Mot de passe" autocomplete="current-password">
+  <button id="btnLogin">Se connecter</button>
+</section>
+<section id="app" class="hide">
+  <div class="row"><span id="who" class="muted"></span><a href="#" id="btnOut" style="color:#d8c08a">Déconnexion</a></div>
+  <h2>DEMANDES EN ATTENTE</h2><div id="reqs"></div>
+  <h2>RECHARGE MANUELLE</h2>
+  <input id="phone" inputmode="tel" placeholder="Téléphone du chauffeur">
+  <button class="ghost" id="btnFind">Rechercher</button>
+  <div id="drv" class="card hide">
+    <div id="drvInfo"></div>
+    <input id="amount" type="number" inputmode="numeric" placeholder="Montant (F CFA)">
+    <div class="chips" id="chips"></div>
+    <button id="btnPay">Créditer</button>
+  </div>
+  <h2>MES DERNIÈRES RECHARGES</h2><div id="hist"></div>
+</section>
+<script>
+const $=s=>document.querySelector(s);
+let token=sessionStorage.getItem("t"),cur=null,ref=null,reqId=null;
+const fmt=n=>Number(n||0).toLocaleString("fr-FR")+" F";
+function el(t,a,...k){const e=document.createElement(t);for(const x in a||{}){if(x==="onclick")e.onclick=a[x];else e.setAttribute(x,a[x])}e.append(...k);return e}
+function flash(m,c){const f=$("#flash");f.replaceChildren(el("div",{class:"msg "+(c||"err")},m));setTimeout(()=>f.replaceChildren(),6000)}
+async function api(p,o={}){
+  const r=await fetch(p,{...o,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})}});
+  let d={};try{d=await r.json()}catch{}
+  if(r.status===401&&token){logout();throw new Error("Session expirée, reconnectez-vous.")}
+  if(!r.ok)throw new Error(d.error||"Erreur "+r.status);return d}
+function view(){$("#login").classList.toggle("hide",!!token);$("#app").classList.toggle("hide",!token)}
+function logout(){token=null;sessionStorage.clear();view()}
+$("#btnOut").onclick=e=>{e.preventDefault();logout()};
+$("#btnLogin").onclick=async()=>{try{
+  const d=await api("/agent/login",{method:"POST",body:JSON.stringify({email:$("#email").value.trim(),password:$("#pass").value})});
+  token=d.idToken;sessionStorage.setItem("t",token);$("#who").textContent=d.name;$("#pass").value="";view();refresh()
+}catch(e){flash(e.message)}};
+async function find(phone){
+  const d=await api("/agent/driver?phone="+encodeURIComponent(phone));
+  cur=d;ref=crypto.randomUUID();
+  $("#drvInfo").replaceChildren(
+    el("div",{class:"row"},"Chauffeur",el("b",{},d.name)),
+    el("div",{class:"row"},"Véhicule",d.vehicle+" "+d.plate),
+    el("div",{class:"row"},"Solde actuel",el("b",{},fmt(d.balance))));
+  $("#drv").classList.remove("hide")}
+$("#btnFind").onclick=async()=>{reqId=null;try{await find($("#phone").value)}catch(e){$("#drv").classList.add("hide");flash(e.message)}};
+for(const a of [2000,5000,10000,20000,50000])
+  $("#chips").append(el("button",{class:"ghost",onclick:()=>{$("#amount").value=a}},fmt(a)));
+$("#btnPay").onclick=async()=>{
+  const a=Math.round(Number($("#amount").value));
+  if(!cur||!(a>0))return flash("Montant invalide.");
+  if(!confirm("Créditer "+fmt(a)+" à "+cur.name+" ?"))return;
+  const b=$("#btnPay");b.disabled=true;
+  try{
+    const d=await api("/agent/recharge",{method:"POST",body:JSON.stringify({driverId:cur.id,amount:a,ref,requestId:reqId})});
+    flash((d.duplicate?"Déjà enregistré. ":"Recharge effectuée. ")+"Nouveau solde : "+fmt(d.balanceAfter),"ok");
+    $("#drv").classList.add("hide");$("#phone").value="";$("#amount").value="";cur=null;reqId=null;refresh()
+  }catch(e){flash(e.message)}finally{b.disabled=false}};
+async function refresh(){
+  try{
+    const r=await api("/agent/requests");
+    $("#reqs").replaceChildren(...(r.requests.length?r.requests.map(q=>el("div",{class:"card"},
+      el("div",{class:"row"},el("b",{},q.driverName||"Chauffeur"),el("span",{},fmt(q.amount))),
+      el("div",{class:"muted"},q.driverPhone),
+      el("button",{onclick:async()=>{try{await find(q.driverPhone);reqId=q.id;$("#amount").value=q.amount}catch(e){flash(e.message)}}},"Traiter"),
+      el("button",{class:"ghost",onclick:async()=>{if(confirm("Refuser cette demande ?")){try{await api("/agent/requests/"+q.id+"/reject",{method:"POST"});refresh()}catch(e){flash(e.message)}}}},"Refuser")))
+    :[el("div",{class:"muted"},"Aucune demande.")]));
+    const h=await api("/agent/history");
+    $("#hist").replaceChildren(...(h.history.length?h.history.map(x=>el("div",{class:"row"},
+      el("span",{},x.driverName+" · "+new Date(x.at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})),el("b",{},fmt(x.amount))))
+    :[el("div",{class:"muted"},"Aucune recharge.")]))
+  }catch(e){}}
+view();if(token)refresh();setInterval(()=>{if(token)refresh()},20000);
+</script></main></body></html>
