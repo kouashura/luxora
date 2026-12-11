@@ -33,7 +33,13 @@ export default function mountAgent(app, { admin, db }) {
       { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, returnSecureToken: true }) });
     const d = await r.json();
-    if (!r.ok) throw fail(401, "Identifiants invalides.");
+    if (!r.ok) {
+      const code = String((d && d.error && d.error.message) || "");
+      console.error("agent/login firebase:", r.status, code);
+      if (/API_KEY|BLOCKED|OPERATION_NOT_ALLOWED|PROJECT/i.test(code))
+        throw fail(500, "Configuration Firebase : " + code.slice(0, 80));
+      throw fail(401, "Email ou mot de passe incorrect.");
+    }
     const snap = await db.collection("agents").doc(d.localId).get();
     if (!snap.exists || snap.data().active !== true)
       throw fail(403, "Ce compte n'est pas autorisé comme agent.");
