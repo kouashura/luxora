@@ -1,396 +1,335 @@
-// Distribution des courses par le serveur + file d'attente (course suivante).
-// Désactivé tant que DISPATCH_ENABLED !== "true" : l'ancien fonctionnement continue.
-const env = process.env;
-const ENABLED = env.DISPATCH_ENABLED === "true";
-const OFFER_SEC = Number(env.OFFER_SECONDS || 20);
-const DEFAULT_MIN_BAL = Number(env.DEFAULT_MIN_BALANCE || 0); // = kDefaultMinBalance de l'app
-const NO_DRIVER_MIN = Number(env.NO_DRIVER_MINUTES || 10);
-const TICK_MS = 5000;
-const FRESH_MS = 90000;
-const SPEED = 25; // km/h en ville
-const RADII = [3, 5, 8, 30];
-const QUEUE = { remainKm: 1.5, remainMin: 4, pickupKm: 2.5, maxMin: 25, extraMin: 2, farKm: 6 };
-const W = { prox: 0.5, rating: 0.2, reliab: 0.15, regular: 0.1, fair: 0.05 };
-const PREMIUM = ["limousine", "prestige"];
-const PREMIUM_MIN = { rating: 4.3, count: 20 };
+// dispatch.js : choix du chauffeur + course en file d'attente
 const ACTIVE = ["accepted", "driver_arriving", "arrived", "waiting", "in_progress"];
-const CLASSES = ["berline", "suv", "van", "limousine", "prestige"];
-const DRIVER_FIELDS = ["driverName", "driverPhone", "driverVehicle", "driverPlate",
-  "driverBrand", "driverColor", "driverRating", "driverLocation", "driverLocationUpdatedAt"];
+const OFFER_MS = 20000;
+const WIDEN_AFTER_MS = 60000;
+const BROADCAST_AFTER_MS = 90000;
+const GIVEUP_MS = 600000;
+const QUEUE_MAX_MS = 25 * 60000;
+const R1 = 3, R2 = 8, R3 = 15;
+const FRESH_FREE = 15 * 60000, FRESH_BUSY = 120000;
+const KMH = 25, DETOUR = 1.3;
+const CHAIN_NEAR_KM = 1.5, CHAIN_PICKUP_KM = 2.5, CHAIN_SLACK_MIN = 2;
+const MIN_BAL_DEFAULT = Number(process.env.MIN_BALANCE_DEFAULT || 1000);
+const W = { prox: 0.5, rating: 0.2, rel: 0.15, reg: 0.1, fair: 0.05 };
 
-const classOf = (id) => {
-  const s = String(id || "").toLowerCase();
-  return CLASSES.find((k) => s.includes(k)) || "berline";
-};
-const ms = (t) => (t && typeof t.toMillis === "function" ? t.toMillis() : null);
-const ll = (v) => {
+const ms = (t) => (t && t.toMillis ? t.toMillis() : typeof t === "number" ? t : 0);
+const rad = (d) => (d * Math.PI) / 180;
+function pt(v) {
   if (!v) return null;
-  const lat = v.latitude ?? v.lat, lng = v.longitude ?? v.lng ?? v.lon;
+  const lat = v.latitude ?? v._latitude ?? v.lat;
+  const lng = v.longitude ?? v._longitude ?? v.lng ?? v.lon;
   return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : null;
-};
-function haversine(a, b) {
-  const R = 6371000, rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
-  const x = Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
 }
-const roadKm = (a, b) => (haversine(a, b) * 1.3) / 1000;
-const minutes = (km) => (km / SPEED) * 60;
-const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
-const today = () => new Date().toISOString().slice(0, 10);
-
-function avgRating(d) {
-  const n = Number(d.ratingCount) || 0;
-  return { n, avg: n > 0 ? (Number(d.ratingSum) || 0) / n : 4.5 };
+function pickupOf(b) {
+  for (const k of ["pickupLocation", "pickupLatLng", "pickupCoordinates", "pickupGeo", "origin"]) {
+    const p = pt(b[k]);
+    if (p) return p;
+  }
+  return null;
 }
+function hav(a, b) {
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(x));
+}
+const etaMin = (km) => ((km * DETOUR) / KMH) * 60;
 
-function score(d, distKm, radiusKm, now, queue) {
-  const { n, avg } = avgRating(d);
-  const bay = (avg * n + 4.5 * 10) / (n + 10);
-  const made = Number(d.offersMade) || 0, acc = Number(d.offersAccepted) || 0;
-  const since = Math.max(ms(d.lastRideAt) || 0, ms(d.onlineAt) || 0);
-  const prox = clamp(1 - distKm / radiusKm, 0, 1);
-  const rating = clamp((bay - 3) / 2, 0, 1);
-  const reliab = clamp((acc + 4) / (made + 5), 0, 1);
-  const regular = clamp((d.activeDays || []).length / 14, 0, 1);
-  const fair = queue || !since ? 0 : clamp((now - since) / 3600000, 0, 1);
-  return W.prox * prox + W.rating * rating + W.reliab * reliab +
-    W.regular * regular + W.fair * fair;
+function score(d, prox, idleMs) {
+  const st = d.stats || {};
+  const n = Number(d.ratingCount || 0), sum = Number(d.ratingSum || 0);
+  const rating = (sum + 4.6 * 5) / (n + 5);
+  const rScore = Math.max(0, Math.min(1, (rating - 3.5) / 1.5));
+  const rel = Math.min(1, ((st.accepts || 0) + 3) / ((st.offers || 0) + 4));
+  const days = Array.isArray(st.days) ? st.days.length : 0;
+  const reg = Math.min(1, (days + 2) / 14);
+  const fair = Math.min(1, Math.max(0, idleMs) / 1800000);
+  return W.prox * prox + W.rating * rScore + W.rel * rel + W.reg * reg + W.fair * fair;
 }
 
-function eligible(d, cls, now) {
-  if (d.kycStatus !== "approved") return false;
-  if (String(d.phoneNumber || "").length < 10 || String(d.vehiclePlate || "").length < 4) return false;
-  const min = d.walletMinBalance != null ? Number(d.walletMinBalance) : DEFAULT_MIN_BAL;
-  if ((Number(d.walletBalance) || 0) < min) return false;
-  const seen = Math.max(ms(d.locationUpdatedAt) || 0, ms(d.presenceAt) || 0);
-  if (!seen || now - seen > FRESH_MS || !ll(d.location)) return false;
-  if (d.vehicleClass && classOf(d.vehicleClass) !== cls) return false;
-  if (PREMIUM.includes(cls)) {
-    const { n, avg } = avgRating(d);
-    if (n >= PREMIUM_MIN.count && avg < PREMIUM_MIN.rating) return false;
+function candidates(b, st, R, excl, now) {
+  const p = pickupOf(b);
+  const free = [], chain = [];
+  for (const doc of st.drivers) {
+    const d = doc.data(), uid = doc.id;
+    if (excl.has(uid) || st.queuedBy.has(uid)) continue;
+    if (d.kycStatus !== "approved") continue;
+    if (String(d.phoneNumber || "").length < 10 || String(d.vehiclePlate || "").length < 4) continue;
+    if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) continue;
+    const loc = pt(d.location);
+    if (!loc) continue;
+    const age = now - ms(d.locationUpdatedAt);
+    const idle = now - Math.max(ms(d.stats && d.stats.lastAcceptedAt), ms(d.onlineAt));
+    const a = st.activeBy.get(uid);
+    if (!a) {
+      if (age > FRESH_FREE) continue;
+      const km = p ? hav(loc, p) : 0;
+      if (km > R) continue;
+      free.push({ uid, km, score: score(d, 1 - km / R, idle) });
+    } else if (p && a.status === "in_progress") {
+      if (age > FRESH_BUSY) continue;
+      const dest = pt(a.destinationLocation);
+      if (!dest) continue;
+      const toDest = hav(loc, dest), dp = hav(dest, p);
+      if (toDest > CHAIN_NEAR_KM || dp > CHAIN_PICKUP_KM) continue;
+      const eq = toDest + dp;
+      if (eq > R) continue;
+      chain.push({ uid, km: eq, chain: true, score: score(d, 1 - eq / R, idle) });
+    }
   }
-  return true;
+  const bestFree = free.length ? Math.min(...free.map((x) => x.km)) : Infinity;
+  const okChain = chain.filter((c) => etaMin(c.km) <= etaMin(bestFree) + CHAIN_SLACK_MIN);
+  return [...free, ...okChain].sort((x, y) => y.score - x.score);
 }
 
-export default function mountDispatch(app, { admin, db }) {
-  const FV = admin.firestore.FieldValue;
-  const TS = admin.firestore.Timestamp;
-  const fail = (code, msg) => Object.assign(new Error(msg), { httpCode: code });
-  const bookings = db.collection("bookings");
+function needs(b) {
+  const now = Date.now();
+  if (b.dispatchPhase === "expired") return false;
+  if (b.dispatchPhase === "broadcast") {
+    return now - (ms(b.dispatchStartedAt) || now) > GIVEUP_MS;
+  }
+  const cur = (b.offered || [])[0];
+  if (!cur) return true;
+  if (ms(b.offerExpiresAt) <= now) return true;
+  return (b.declinedBy || []).includes(cur);
+}
 
-  async function authUid(req) {
-    const h = req.headers.authorization || "";
-    if (!h.startsWith("Bearer ")) throw fail(401, "not_signed_in");
-    try { return (await admin.auth().verifyIdToken(h.slice(7))).uid; }
-    catch (_) { throw fail(401, "session_expired"); }
-  }
-  const bookingId = (req) => {
-    const id = String((req.body || {}).bookingId || "");
-    if (!id || id.includes("/")) throw fail(400, "bad_booking");
-    return id;
-  };
-  const wrap = (name, fn) => async (req, res) => {
-    try { res.json(await fn(req)); }
-    catch (e) {
-      const code = e.httpCode || 500;
-      if (code === 500) console.error(name + ":", e);
-      res.status(code).json({ error: code === 500 ? "server_error" : e.message });
-    }
-  };
+export function mountDispatch(app, { admin, db }) {
+  if (process.env.DISPATCH_ENABLED === "0") { console.log("dispatch: désactivé"); return; }
+  const FV = admin.firestore.FieldValue, TS = admin.firestore.Timestamp, GP = admin.firestore.GeoPoint;
+  const activeBy = new Map(), queuedBy = new Map(), queuedDocs = new Map(), pendingDocs = new Map();
+  const ready = { a: false, q: false };
+  const locks = new Set();
+  let drvCache = { t: 0, docs: [] };
 
-  // ── Libération d'une course (retour en pending) ──
-  function releaseWrites(tx, ref, uid) {
-    const del = {};
-    for (const f of DRIVER_FIELDS) del[f] = FV.delete();
-    tx.update(ref, {
-      ...del, status: "pending", driverId: FV.delete(), queuedAt: FV.delete(),
-      queueAfter: FV.delete(), queueEtaMin: FV.delete(), offeredTo: FV.delete(),
-      offerExpiresAt: FV.delete(), offerKind: FV.delete(), offerEtaMin: FV.delete(),
-      declinedBy: FV.arrayUnion(uid), triedBy: FV.arrayUnion(uid),
-      offerAttempts: 0, releasedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
-    });
+  async function getDrivers() {
+    if (Date.now() - drvCache.t < 3000) return drvCache.docs;
+    const s = await db.collection("drivers").where("isOnline", "==", true).limit(400).get();
+    drvCache = { t: Date.now(), docs: s.docs };
+    return s.docs;
   }
-  async function releaseQueued(ref, uid) {
-    await db.runTransaction(async (tx) => {
-      const s = await tx.get(ref), b = s.data();
-      if (!b || b.status !== "queued" || b.driverId !== uid) return;
-      releaseWrites(tx, ref, uid);
-    });
-  }
-  async function activateQueued(ref, uid) {
-    return db.runTransaction(async (tx) => {
-      const s = await tx.get(ref), b = s.data();
-      if (!b || b.status !== "queued" || b.driverId !== uid) return "skip";
-      const act = await tx.get(bookings.where("driverId", "==", uid).where("status", "in", ACTIVE).limit(1));
-      if (!act.empty) return "skip";
-      const d = (await tx.get(db.collection("drivers").doc(uid))).data() || {};
-      const loc = ll(d.location), pu = ll(b.pickupLocation);
-      if (loc && pu && roadKm(loc, pu) > QUEUE.farKm) { releaseWrites(tx, ref, uid); return "released"; }
-      tx.update(ref, {
-        status: "accepted", acceptedAt: FV.serverTimestamp(), // remet à zéro l'annulation gratuite
-        queuedActivatedAt: FV.serverTimestamp(), queuedAt: FV.delete(),
-        queueAfter: FV.delete(), queueEtaMin: FV.delete(),
-        ...(loc ? { driverLocation: d.location, driverLocationUpdatedAt: FV.serverTimestamp() } : {}),
-        updatedAt: FV.serverTimestamp(),
-      });
-      return "accepted";
-    });
-  }
+  const outcome = (uid, declined) =>
+    db.collection("drivers").doc(uid)
+      .update({ [declined ? "stats.declines" : "stats.timeouts"]: FV.increment(1) }).catch(() => {});
 
-  // ── Statistiques écrites par le serveur (courses terminées, notes) ──
-  let sinceDone = Date.now() - 3 * 86400000, sinceRate = sinceDone;
-  async function countTrip(ref) {
-    await db.runTransaction(async (tx) => {
-      const b = (await tx.get(ref)).data();
-      if (!b || b.tripCounted || !b.driverId || b.status !== "completed") return;
-      const dRef = db.collection("drivers").doc(b.driverId);
-      if (!(await tx.get(dRef)).exists) return;
-      tx.update(ref, { tripCounted: true });
-      tx.update(dRef, { tripCount: FV.increment(1), lastRideAt: b.completedAt || FV.serverTimestamp() });
-    });
-  }
-  async function countRating(ref) {
-    await db.runTransaction(async (tx) => {
-      const b = (await tx.get(ref)).data();
-      if (!b || b.ratingCounted || !b.driverId) return;
-      const r = Number(b.rating);
-      if (!Number.isInteger(r) || r < 1 || r > 5) return;
-      const dRef = db.collection("drivers").doc(b.driverId);
-      const d = (await tx.get(dRef)).data();
-      if (!d) return;
-      const sum = (Number(d.ratingSum) || 0) + r, n = (Number(d.ratingCount) || 0) + 1;
-      tx.update(ref, { ratingCounted: true });
-      tx.update(dRef, { ratingSum: sum, ratingCount: n, rating: Math.round((sum / n) * 100) / 100 });
-    });
-  }
-  async function syncStats() {
-    const done = await bookings.where("completedAt", ">", TS.fromMillis(sinceDone))
-      .orderBy("completedAt").limit(50).get();
-    for (const doc of done.docs) {
-      const t = ms(doc.data().completedAt);
-      if (t) sinceDone = Math.max(sinceDone, t - 1);
-      await countTrip(doc.ref);
-    }
-    const rated = await bookings.where("ratedAt", ">", TS.fromMillis(sinceRate))
-      .orderBy("ratedAt").limit(50).get();
-    for (const doc of rated.docs) {
-      const t = ms(doc.data().ratedAt);
-      if (t) sinceRate = Math.max(sinceRate, t - 1);
-      await countRating(doc.ref);
-    }
-  }
-
-  // ── Choix du chauffeur ──
-  function choose(b, pickup, cls, radius, tried, ctx, now) {
-    const free = [], queue = [];
-    for (const { uid, d } of ctx.drivers) {
-      if (tried.has(uid) || ctx.offered.has(uid) || !eligible(d, cls, now)) continue;
-      const loc = ll(d.location);
-      const cur = ctx.active.get(uid);
-      if (!cur) {
-        const km = roadKm(loc, pickup);
-        if (km <= radius) free.push({ uid, kind: "free", etaMin: minutes(km), s: score(d, km, radius, now, false) });
-      } else if (cur.status === "in_progress" && !ctx.queued.has(uid)) {
-        const dest = ll(cur.destinationLocation);
-        if (!dest) continue;
-        const remKm = roadKm(loc, dest), remMin = minutes(remKm);
-        if (!(remKm <= QUEUE.remainKm || remMin <= QUEUE.remainMin)) continue;
-        const pkKm = roadKm(dest, pickup);
-        if (pkKm > QUEUE.pickupKm) continue;
-        const eta = remMin + minutes(pkKm);
-        queue.push({ uid, kind: "queue", etaMin: eta, s: score(d, (eta * SPEED) / 60, radius, now, true) });
-      }
-    }
-    const bestFree = free.length ? Math.min(...free.map((c) => c.etaMin)) : null;
-    const okQueue = queue.filter((c) => bestFree == null || c.etaMin <= bestFree + QUEUE.extraMin);
-    const all = [...free, ...okQueue].sort((x, y) => y.s - x.s);
-    return all[0] || null;
-  }
-
-  async function offer(ref, pick) {
-    const now = Date.now();
-    return db.runTransaction(async (tx) => {
-      const b = (await tx.get(ref)).data();
-      if (!b || b.status !== "pending") return false;
-      if (b.offeredTo && (ms(b.offerExpiresAt) || 0) > now) return false;
-      const dRef = db.collection("drivers").doc(pick.uid);
-      if (!(await tx.get(dRef)).exists) return false;
-      tx.update(ref, {
-        offeredTo: pick.uid, offerKind: pick.kind, offerEtaMin: Math.round(pick.etaMin),
-        offerExpiresAt: TS.fromMillis(now + OFFER_SEC * 1000), offeredAt: FV.serverTimestamp(),
-        offerAttempts: FV.increment(1), triedBy: FV.arrayUnion(pick.uid),
-      });
-      tx.update(dRef, { offersMade: FV.increment(1) });
-      return true;
-    });
-  }
-
-  async function dispatchOne(doc, ctx, now) {
-    const b = doc.data();
-    if (b.offeredTo && (ms(b.offerExpiresAt) || 0) > now) return;
-    const start = ms(b.releasedAt) || ms(b.createdAt) || now;
-    const age = now - (ms(b.createdAt) || now);
-    if (age > NO_DRIVER_MIN * 60000) {
-      await doc.ref.update({ status: "cancelled", cancelledBy: "system",
-        cancelReason: "no_driver_available", updatedAt: FV.serverTimestamp() });
-      return;
-    }
-    const pickup = ll(b.pickupLocation);
-    if (!pickup) return;
-    const attempts = Number(b.offerAttempts) || 0, since = now - start;
-    const first = attempts >= 8 || since > 180000 ? 2 : attempts >= 5 || since > 90000 ? 1 : 0;
-    const cls = classOf(b.vehicleId);
-    const tried = new Set([...(b.triedBy || []), ...(b.declinedBy || [])]);
-    let pick = null;
-    for (let i = first; i < RADII.length && !pick; i++) pick = choose(b, pickup, cls, RADII[i], tried, ctx, now);
-    if (!pick) {
-      // Tous essayés : nouveau tour (les refus explicites restent exclus).
-      if ((b.triedBy || []).length) await doc.ref.update({ triedBy: [] });
-      return;
-    }
-    if (await offer(doc.ref, pick)) ctx.offered.add(pick.uid);
-  }
-
-  let running = false;
-  async function tick() {
-    if (!ENABLED || running) return;
-    running = true;
+  async function commit(ref, b, patch) {
     try {
-      const now = Date.now();
-      await syncStats();
-      const [pend, act, que, drv] = await Promise.all([
-        bookings.where("status", "==", "pending").limit(50).get(),
-        bookings.where("status", "in", ACTIVE).get(),
-        bookings.where("status", "==", "queued").get(),
-        db.collection("drivers").where("isOnline", "==", true).get(),
-      ]);
-      const active = new Map(), queued = new Map(), offered = new Set();
-      act.docs.forEach((x) => { const v = x.data(); if (v.driverId) active.set(v.driverId, { id: x.id, ...v }); });
-      que.docs.forEach((x) => queued.set(x.data().driverId, x.id));
-      pend.docs.forEach((x) => {
-        const v = x.data();
-        if (v.offeredTo && (ms(v.offerExpiresAt) || 0) > now) offered.add(v.offeredTo);
+      await db.runTransaction(async (tx) => {
+        const x = (await tx.get(ref)).data();
+        if (!x || x.status !== "pending" || (x.dispatchSeq || 0) !== (b.dispatchSeq || 0)) throw new Error("stale");
+        tx.update(ref, { ...patch, dispatchSeq: (b.dispatchSeq || 0) + 1 });
       });
-
-      for (const x of que.docs) {
-        const b = x.data(), uid = b.driverId;
-        if (!active.has(uid)) {
-          const r = await activateQueued(x.ref, uid);
-          if (r === "accepted") active.set(uid, { id: x.id, status: "accepted" });
-          if (r !== "skip") queued.delete(uid);
-        } else if (now - (ms(b.queuedAt) || now) > QUEUE.maxMin * 60000) {
-          await releaseQueued(x.ref, uid);
-          queued.delete(uid);
-        }
-      }
-
-      const drivers = [];
-      for (const x of drv.docs) {
-        const d = x.data();
-        drivers.push({ uid: x.id, d });
-        const seen = Math.max(ms(d.locationUpdatedAt) || 0, ms(d.presenceAt) || 0);
-        const days = d.activeDays || [];
-        if (seen && now - seen <= FRESH_MS && days[days.length - 1] !== today()) {
-          await x.ref.update({ activeDays: [...days.slice(-13), today()] }).catch(() => {});
-        }
-      }
-      const ctx = { drivers, active, queued, offered };
-      for (const x of pend.docs) await dispatchOne(x, ctx, now);
+      return true;
     } catch (e) {
-      console.error("dispatch tick:", e);
-    } finally {
-      running = false;
+      if (e.message !== "stale") console.error("dispatch commit", e.message);
+      return false;
     }
   }
-  const kick = () => { if (ENABLED) setTimeout(tick, 200); };
 
-  // Dès qu'une course se termine, on active la suivante sans attendre le prochain cycle.
-  app.use("/rides/complete", (req, res, next) => {
-    res.on("finish", () => { if (res.statusCode === 200) kick(); });
-    next();
-  });
-
-  app.post("/rides/accept", wrap("rides/accept", async (req) => {
-    const uid = await authUid(req), id = bookingId(req);
-    const ref = bookings.doc(id), dRef = db.collection("drivers").doc(uid);
-    return db.runTransaction(async (tx) => {
-      const b = (await tx.get(ref)).data();
-      if (!b) throw fail(404, "not_found");
-      if (b.status !== "pending") throw fail(409, "not_available");
-      if (b.offeredTo !== uid) throw fail(403, "not_offered_to_you");
-      if ((ms(b.offerExpiresAt) || 0) + 3000 < Date.now()) throw fail(409, "offer_expired");
-      const d = (await tx.get(dRef)).data();
-      if (!d) throw fail(404, "driver_not_found");
-      if (!d.isOnline || d.kycStatus !== "approved") throw fail(403, "not_available_driver");
-      if (String(d.phoneNumber || "").length < 10 || String(d.vehiclePlate || "").length < 4) {
-        throw fail(403, "profile_incomplete");
+  async function advance(id) {
+    if (!ready.a || !ready.q || locks.has(id)) return;
+    locks.add(id);
+    try {
+      const ref = db.collection("bookings").doc(id);
+      const b = (await ref.get()).data();
+      if (!b || b.status !== "pending" || !needs(b)) return;
+      const now = Date.now();
+      if (!b.dispatchStartedAt) {
+        await commit(ref, b, { dispatchStartedAt: TS.now(), dispatchPhase: "searching", offered: [], tried: [] });
+        return;
       }
-      const min = d.walletMinBalance != null ? Number(d.walletMinBalance) : DEFAULT_MIN_BAL;
-      if ((Number(d.walletBalance) || 0) < min) throw fail(402, "low_balance");
-      const act = await tx.get(bookings.where("driverId", "==", uid).where("status", "in", ACTIVE));
-      const que = await tx.get(bookings.where("driverId", "==", uid).where("status", "==", "queued").limit(1));
-      const kind = b.offerKind === "queue" ? "queue" : "free";
-      let after = null;
-      if (kind === "queue") {
-        after = act.docs.find((x) => x.data().status === "in_progress");
-        if (!after || !que.empty) throw fail(409, "queue_not_possible");
-      } else if (!act.empty) throw fail(409, "already_in_ride");
-
-      let name = `${d.firstName || ""} ${d.lastName || ""}`.trim();
-      if (!name) name = String(d.fullName || "").trim();
-      const info = {
-        ...(name ? { driverName: name } : {}),
-        ...(d.phoneNumber ? { driverPhone: d.phoneNumber } : {}),
-        ...(d.vehicleModel ? { driverVehicle: d.vehicleModel } : {}),
-        ...(d.vehiclePlate ? { driverPlate: d.vehiclePlate } : {}),
-        ...(d.vehicleBrand ? { driverBrand: d.vehicleBrand } : {}),
-        ...(d.vehicleColor ? { driverColor: d.vehicleColor } : {}),
-        ...(typeof d.rating === "number" ? { driverRating: d.rating } : {}),
-      };
-      const clear = { offeredTo: FV.delete(), offerExpiresAt: FV.delete(), offerKind: FV.delete(), offerEtaMin: FV.delete() };
-      if (kind === "queue") {
-        tx.update(ref, { ...info, ...clear, driverId: uid, status: "queued",
-          queuedAt: FV.serverTimestamp(), queueAfter: after.id,
-          queueEtaMin: Number(b.offerEtaMin) || 0, updatedAt: FV.serverTimestamp() });
-      } else {
-        tx.update(ref, { ...info, ...clear, driverId: uid, status: "accepted",
-          acceptedAt: FV.serverTimestamp(),
-          ...(d.location ? { driverLocation: d.location, driverLocationUpdatedAt: FV.serverTimestamp() } : {}),
-          updatedAt: FV.serverTimestamp() });
+      const age = now - ms(b.dispatchStartedAt);
+      if (age > GIVEUP_MS) { await commit(ref, b, { dispatchPhase: "expired", offered: [] }); return; }
+      const declined = new Set(b.declinedBy || []), tried = new Set(b.tried || []);
+      const prev = (b.offered || [])[0];
+      const st = { drivers: await getDrivers(), activeBy, queuedBy };
+      if (age >= BROADCAST_AFTER_MS) {
+        const all = candidates(b, st, R3, declined, now).slice(0, 30);
+        if (!all.length) return;
+        if (await commit(ref, b, { dispatchPhase: "broadcast", offered: all.map((c) => c.uid), offerExpiresAt: null })) {
+          console.log("dispatch", id, "diffusion à", all.length);
+        }
+        return;
       }
-      tx.update(dRef, { offersAccepted: FV.increment(1) });
-      return { ok: true, status: kind === "queue" ? "queued" : "accepted" };
-    });
-  }));
-
-  app.post("/rides/decline", wrap("rides/decline", async (req) => {
-    const uid = await authUid(req), ref = bookings.doc(bookingId(req));
-    await db.runTransaction(async (tx) => {
-      const b = (await tx.get(ref)).data();
-      if (!b || b.status !== "pending" || b.offeredTo !== uid) return;
-      tx.update(ref, { declinedBy: FV.arrayUnion(uid), offeredTo: FV.delete(),
-        offerExpiresAt: FV.delete(), offerKind: FV.delete(), offerEtaMin: FV.delete() });
-    });
-    kick();
-    return { ok: true };
-  }));
-
-  app.post("/rides/release", wrap("rides/release", async (req) => {
-    const uid = await authUid(req), ref = bookings.doc(bookingId(req));
-    const b = (await ref.get()).data();
-    if (!b) throw fail(404, "not_found");
-    if (b.driverId !== uid || b.status !== "queued") throw fail(409, "not_queued");
-    await releaseQueued(ref, uid);
-    kick();
-    return { ok: true };
-  }));
-
-  if (ENABLED) {
-    setInterval(tick, TICK_MS);
-    console.log("Distribution des courses : ACTIVE");
-  } else {
-    console.log("Distribution des courses : désactivée (DISPATCH_ENABLED != true)");
+      const excl = new Set([...declined, ...tried]);
+      const radii = tried.size >= 5 || age >= WIDEN_AFTER_MS ? [R2] : [R1, R2];
+      let list = [];
+      for (const R of radii) { list = candidates(b, st, R, excl, now); if (list.length) break; }
+      if (!list.length) {
+        if (prev && (await commit(ref, b, { offered: [], offerExpiresAt: null }))) outcome(prev, declined.has(prev));
+        return;
+      }
+      const c = list[0];
+      const ok = await commit(ref, b, {
+        dispatchPhase: "searching", offered: [c.uid],
+        offerExpiresAt: TS.fromMillis(now + OFFER_MS),
+        tried: FV.arrayUnion(c.uid), offerIsChain: !!c.chain,
+      });
+      if (ok) {
+        console.log("dispatch", id, "->", c.uid, c.chain ? "(file)" : "", "score", c.score.toFixed(2));
+        db.collection("drivers").doc(c.uid).update({ "stats.offers": FV.increment(1) }).catch(() => {});
+        if (prev) outcome(prev, declined.has(prev));
+      }
+    } catch (e) {
+      console.error("dispatch advance", id, e.message);
+    } finally {
+      locks.delete(id);
+    }
   }
+
+  async function promote(qid) {
+    try {
+      const ref = db.collection("bookings").doc(qid);
+      await db.runTransaction(async (tx) => {
+        const b = (await tx.get(ref)).data();
+        if (!b || b.status !== "queued") return;
+        const dref = db.collection("drivers").doc(b.driverId);
+        const d = (await tx.get(dref)).data() || {};
+        const act = await tx.get(db.collection("bookings").where("driverId", "==", b.driverId).where("status", "in", ACTIVE).limit(1));
+        if (!act.empty) return;
+        const up = { status: "accepted", acceptedAt: FV.serverTimestamp(), promotedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() };
+        const loc = pt(d.location);
+        if (loc) { up.driverLocation = new GP(loc.lat, loc.lng); up.driverLocationUpdatedAt = FV.serverTimestamp(); }
+        tx.update(ref, up);
+      });
+    } catch (e) { console.error("dispatch promote", qid, e.message); }
+  }
+  function sweepQueued() {
+    if (!ready.a || !ready.q) return;
+    for (const [id, b] of queuedDocs) if (!activeBy.has(b.driverId)) promote(id);
+  }
+  async function release(id, b) {
+    const del = FV.delete();
+    await db.collection("bookings").doc(id).update({
+      status: "pending", driverId: del, driverName: del, driverPhone: del, driverVehicle: del,
+      driverPlate: del, driverBrand: del, driverColor: del, driverRating: del, queuedAt: del,
+      offered: [], tried: [], dispatchPhase: "searching", dispatchStartedAt: TS.now(),
+      dispatchSeq: (b.dispatchSeq || 0) + 1,
+    }).catch((e) => console.error("dispatch release", e.message));
+  }
+  async function mirror() {
+    for (const [id, b] of queuedDocs) {
+      const d = (await db.collection("drivers").doc(b.driverId).get()).data();
+      const loc = pt(d && d.location);
+      if (loc) await db.collection("bookings").doc(id).update({ driverLocation: new GP(loc.lat, loc.lng), driverLocationUpdatedAt: FV.serverTimestamp() }).catch(() => {});
+    }
+  }
+  async function sweepDays() {
+    const today = new Date().toISOString().slice(0, 10);
+    const cut = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+    for (const doc of await getDrivers()) {
+      const days = (doc.data().stats && doc.data().stats.days) || [];
+      if (!days.includes(today)) await doc.ref.update({ "stats.days": [...days.filter((x) => x >= cut), today] }).catch(() => {});
+    }
+  }
+  async function countRating(id) {
+    try {
+      const ref = db.collection("bookings").doc(id);
+      await db.runTransaction(async (tx) => {
+        const b = (await tx.get(ref)).data();
+        if (!b || b.ratingCounted || typeof b.rating !== "number" || !b.driverId) return;
+        const dref = db.collection("drivers").doc(b.driverId);
+        const d = (await tx.get(dref)).data() || {};
+        const r = Math.max(1, Math.min(5, b.rating));
+        const sum = Number(d.ratingSum || 0) + r, n = Number(d.ratingCount || 0) + 1;
+        tx.set(dref, { ratingSum: sum, ratingCount: n, rating: Math.round((sum / n) * 100) / 100 }, { merge: true });
+        tx.update(ref, { ratingCounted: true });
+      });
+    } catch (e) { console.error("dispatch rating", e.message); }
+  }
+
+  const onErr = (n) => (e) => console.error("dispatch listener", n, e.message);
+  db.collection("bookings").where("status", "in", ACTIVE).onSnapshot((s) => {
+    activeBy.clear();
+    s.docs.forEach((d) => { const b = d.data(); if (b.driverId) activeBy.set(b.driverId, { id: d.id, ...b }); });
+    ready.a = true; sweepQueued();
+  }, onErr("active"));
+  db.collection("bookings").where("status", "==", "queued").onSnapshot((s) => {
+    queuedDocs.clear(); queuedBy.clear();
+    s.docs.forEach((d) => { const b = d.data(); queuedDocs.set(d.id, b); if (b.driverId) queuedBy.set(b.driverId, d.id); });
+    ready.q = true; sweepQueued();
+  }, onErr("queued"));
+  db.collection("bookings").where("status", "==", "pending").onSnapshot((s) => {
+    pendingDocs.clear();
+    s.docs.forEach((d) => pendingDocs.set(d.id, d.data()));
+    for (const ch of s.docChanges()) {
+      if (ch.type === "removed") {
+        const old = ch.doc.data();
+        db.collection("bookings").doc(ch.doc.id).get().then((x) => {
+          const b = x.data();
+          if (b && (b.status === "accepted" || b.status === "queued") && b.driverId && (old.offered || []).includes(b.driverId)) {
+            db.collection("drivers").doc(b.driverId)
+              .update({ "stats.accepts": FV.increment(1), "stats.lastAcceptedAt": TS.now() }).catch(() => {});
+          }
+        }).catch(() => {});
+      } else if (needs(ch.doc.data())) advance(ch.doc.id);
+    }
+  }, onErr("pending"));
+  db.collection("bookings").where("ratedAt", ">", TS.fromMillis(Date.now() - 7 * 864e5)).onSnapshot((s) => {
+    s.docChanges().forEach((ch) => {
+      if (ch.type === "removed") return;
+      const b = ch.doc.data();
+      if (typeof b.rating === "number" && b.driverId && !b.ratingCounted) countRating(ch.doc.id);
+    });
+  }, onErr("ratings"));
+
+  let tick = 0;
+  setInterval(() => {
+    tick++;
+    for (const [id, b] of pendingDocs) if (needs(b)) advance(id);
+    for (const [id, b] of queuedDocs) if (Date.now() - ms(b.queuedAt) > QUEUE_MAX_MS) release(id, b);
+    if (tick % 3 === 0) mirror().catch(() => {});
+    if (tick % 60 === 1) sweepDays().catch(() => {});
+  }, 5000);
+
+  app.post("/rides/queue", async (req, res) => {
+    try {
+      const m = /^Bearer (.+)$/.exec(req.headers.authorization || "");
+      if (!m) return res.status(401).json({ error: "not_signed_in" });
+      let uid;
+      try { uid = (await admin.auth().verifyIdToken(m[1])).uid; }
+      catch { return res.status(401).json({ error: "not_signed_in" }); }
+      const bookingId = String((req.body && req.body.bookingId) || "");
+      if (!bookingId) return res.status(400).json({ error: "bad_request", message: "Course invalide." });
+      const fail = (message) => { const e = new Error(message); e.user = true; throw e; };
+      await db.runTransaction(async (tx) => {
+        const bref = db.collection("bookings").doc(bookingId), dref = db.collection("drivers").doc(uid);
+        const [bs, ds, act, qd] = await Promise.all([
+          tx.get(bref), tx.get(dref),
+          tx.get(db.collection("bookings").where("driverId", "==", uid).where("status", "in", ACTIVE).limit(2)),
+          tx.get(db.collection("bookings").where("driverId", "==", uid).where("status", "==", "queued").limit(1)),
+        ]);
+        const b = bs.data(), d = ds.data() || {};
+        if (!b || b.status !== "pending") fail("Cette course n'est plus disponible.");
+        if (!(b.offered || []).includes(uid) || (b.declinedBy || []).includes(uid)) fail("Cette course ne vous est pas proposée.");
+        if (ms(b.offerExpiresAt) && ms(b.offerExpiresAt) + 5000 < Date.now()) fail("Offre expirée.");
+        if (act.size !== 1 || act.docs[0].data().status !== "in_progress") fail("Vous devez être en course pour réserver la suivante.");
+        if (!qd.empty) fail("Vous avez déjà une course en attente.");
+        if (d.kycStatus !== "approved") fail("Compte non validé.");
+        if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) fail("Solde insuffisant : rechargez votre portefeuille.");
+        const loc = pt(d.location), cur = act.docs[0].data();
+        const dest = pt(cur.destinationLocation), p = pickupOf(b);
+        if (!loc || !dest || !p || Date.now() - ms(d.locationUpdatedAt) > FRESH_BUSY) fail("Position indisponible. Réessayez.");
+        if (hav(loc, dest) > CHAIN_NEAR_KM * 1.2 || hav(dest, p) > CHAIN_PICKUP_KM * 1.2) fail("Vous êtes trop loin de la destination pour réserver cette course.");
+        let name = `${d.firstName || ""} ${d.lastName || ""}`.trim() || String(d.fullName || "").trim();
+        const up = {
+          driverId: uid, status: "queued", queuedAt: FV.serverTimestamp(), offered: [], updatedAt: FV.serverTimestamp(),
+          driverLocation: new GP(loc.lat, loc.lng), driverLocationUpdatedAt: FV.serverTimestamp(),
+        };
+        if (name) up.driverName = name;
+        if (d.phoneNumber) up.driverPhone = d.phoneNumber;
+        if (d.vehicleModel) up.driverVehicle = d.vehicleModel;
+        if (d.vehiclePlate) up.driverPlate = d.vehiclePlate;
+        if (d.vehicleBrand) up.driverBrand = d.vehicleBrand;
+        if (d.vehicleColor) up.driverColor = d.vehicleColor;
+        if (typeof d.rating === "number") up.driverRating = d.rating;
+        tx.update(bref, up);
+      });
+      res.json({ ok: true });
+    } catch (e) {
+      if (e.user) return res.status(409).json({ error: "refused", message: e.message });
+      console.error("rides/queue", e.message);
+      res.status(500).json({ error: "server", message: "Impossible de réserver la course. Réessayez." });
+    }
+  });
+  console.log("dispatch: actif");
 }
