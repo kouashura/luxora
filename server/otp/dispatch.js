@@ -333,3 +333,4 @@ export function mountDispatch(app, { admin, db }) {
   });
   console.log("dispatch: actif");
 }
+export default mountDispatch;
