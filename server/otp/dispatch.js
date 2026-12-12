@@ -262,17 +262,51 @@ export function mountDispatch(app, { admin, db }) {
     } catch (e) { console.error("dispatch rating", e.message); }
   }
 
+  const moveTrack = new Map(); // course -> dernière position connue et depuis quand
   async function cleanStale() {
-    const limit = Date.now() - 3 * 3600 * 1000;
+    const now = Date.now();
+    const seen = new Set();
+    const scale = Number(process.env.IDLE_SCALE) || 1; // test : 0.05 = 20 fois plus court
+    const rad = (x) => (x * Math.PI) / 180;
+    const meters = (a, b, c, d) => {
+      const dLat = rad(c - a), dLng = rad(d - b);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(dLng / 2) ** 2;
+      return 6371000 * 2 * Math.asin(Math.sqrt(h));
+    };
+    // minutes d'immobilité avant annulation, selon le statut
+    const LIMIT_MIN = { accepted: 60, driver_arriving: 60, arrived: 60, waiting: 60, in_progress: 120 };
     for (const [, b] of activeBy) {
-      const last = Math.max(ms(b.updatedAt), ms(b.acceptedAt), ms(b.driverLocationUpdatedAt));
-      if (last && last < limit) {
-        await db.collection("bookings").doc(b.id)
-          .update({ status: "cancelled", cancelledBy: "system", cancelReason: "stale", updatedAt: FV.serverTimestamp() })
-          .catch(() => {});
-        console.log("dispatch: course abandonnée annulée", b.id);
+      seen.add(b.id);
+      const loc = b.driverLocation || {};
+      const lat = Number(loc.latitude ?? loc._latitude);
+      const lng = Number(loc.longitude ?? loc._longitude);
+      const hasPos = Number.isFinite(lat) && Number.isFinite(lng);
+      const t = moveTrack.get(b.id);
+      if (!t || (hasPos && (!Number.isFinite(t.lat) || meters(lat, lng, t.lat, t.lng) > 100))) {
+        moveTrack.set(b.id, { lat: hasPos ? lat : NaN, lng: hasPos ? lng : NaN, since: now });
+        continue;
+      }
+      if (b.pausedAt) { t.since = now; continue; } // pause demandée par le client
+      const limitMin = LIMIT_MIN[String(b.status || "")];
+      if (!limitMin || now - t.since < limitMin * scale * 60 * 1000) continue;
+      try {
+        const ref = db.collection("bookings").doc(b.id);
+        await db.runTransaction(async (tx) => {
+          const cur = await tx.get(ref);
+          const st = cur.exists ? cur.data().status : null;
+          if (!LIMIT_MIN[st]) return; // déjà terminée ou annulée entre-temps
+          tx.update(ref, {
+            status: "cancelled", cancelledBy: "system", cancelReason: "idle",
+            updatedAt: FV.serverTimestamp(),
+          });
+        });
+        moveTrack.delete(b.id);
+        console.log("dispatch: course immobile annulée", b.id, b.status);
+      } catch (e) {
+        console.error("dispatch: annulation impossible", b.id, e.message);
       }
     }
+    for (const id of [...moveTrack.keys()]) if (!seen.has(id)) moveTrack.delete(id);
   }
 
   const onErr = (n) => (e) => console.error("dispatch listener", n, e.message);
