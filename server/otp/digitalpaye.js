@@ -10,6 +10,7 @@ const SECRET = process.env.DIGITALPAYE_SECRET;
 export const OPERATORS = {
   ORANGE_MONEY_CI: { code: "ORANGE", source: "orangeMoney", label: "Orange Money", needsOtp: true },
   MTN_MONEY_CI: { code: "MTN", source: "mtnMoney", label: "MTN MoMo", needsOtp: false },
+  MOOV_MONEY_CI: { code: process.env.DIGITALPAYE_MOOV_CODE || "MOOV", source: "moovMoney", label: "Moov Money", needsOtp: false },
   WAVE_MONEY_CI: { code: process.env.DIGITALPAYE_WAVE_CODE || "WAVE", source: "wave", label: "Wave", needsOtp: false },
 };
 
@@ -74,15 +75,19 @@ function findUrl(o, depth = 0) {
   return null;
 }
 
+// Code de repli si l'API refuse le premier (versions différentes de l'API).
+const ALT_CODES = { WAVE: "WAVE_CI", MOOV: "MOOV_MONEY_CI" };
+
 export async function collect(payload) {
   const key = randomUUID(); // même clé si le jeton est renouvelé : pas de double collecte
   let r;
   try {
     r = await call("POST", "/v1/collect", payload, { "Idempotency-Key": key });
   } catch (e) {
-    if (payload.operator_code === "WAVE" && [400, 404, 422].includes(e.status)) {
-      console.error("wave: code WAVE refusé", e.status, e.detail, "- essai WAVE_CI");
-      r = await call("POST", "/v1/collect", { ...payload, operator_code: "WAVE_CI" }, { "Idempotency-Key": randomUUID() });
+    const alt = ALT_CODES[payload.operator_code];
+    if (alt && [400, 404, 422].includes(e.status)) {
+      console.error("collect:", payload.operator_code, "refusé", e.status, e.detail, "- essai", alt);
+      r = await call("POST", "/v1/collect", { ...payload, operator_code: alt }, { "Idempotency-Key": randomUUID() });
     } else {
       throw e;
     }
@@ -90,8 +95,8 @@ export async function collect(payload) {
   const d = r.data || {};
   if (!d.reference) throw new Error("no_reference");
   const st = d.status && typeof d.status === "object" ? d.status.value : d.status;
-  if (String(payload.operator_code || "").startsWith("WAVE"))
-    console.log("wave collect : clés de la réponse =", Object.keys(d));
+  if (/^(WAVE|MOOV)/.test(String(payload.operator_code || "")))
+    console.log("collect clés de la réponse =", payload.operator_code, Object.keys(d));
   return { reference: d.reference, status: st, url: findUrl(d) };
 }
 
