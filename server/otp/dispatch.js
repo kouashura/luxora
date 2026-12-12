@@ -11,6 +11,7 @@ const R1 = 3, R2 = 8, R3 = 15;
 const FRESH_FREE = 15 * 60000, FRESH_BUSY = 120000;
 const KMH = 25, DETOUR = 1.3;
 const CHAIN_NEAR_KM = 1.5, CHAIN_PICKUP_KM = 2.5, CHAIN_SLACK_MIN = 2;
+const CHAIN_FAR_KM = 6;
 const MIN_BAL_DEFAULT = Number(process.env.MIN_BALANCE_DEFAULT || 1000);
 const W = { prox: 0.5, rating: 0.2, rel: 0.15, reg: 0.1, fair: 0.05 };
 
@@ -241,6 +242,21 @@ export function mountDispatch(app, { admin, db }) {
         if (!act.empty) return;
         const up = { status: "accepted", acceptedAt: FV.serverTimestamp(), promotedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() };
         const loc = pt(d.location);
+        const pu = pickupOf(b);
+        if (loc && pu && hav(loc, pu) > CHAIN_FAR_KM) {
+          // Le chauffeur a fini trop loin du client : la course est relâchée.
+          const del = FV.delete();
+          tx.update(ref, {
+            status: "pending", driverId: del, driverName: del, driverPhone: del, driverVehicle: del,
+            driverPlate: del, driverBrand: del, driverColor: del, driverRating: del, queuedAt: del,
+            driverLocation: del, driverLocationUpdatedAt: del,
+            declinedBy: FV.arrayUnion(b.driverId),
+            offered: [], tried: [], dispatchPhase: "searching", dispatchStartedAt: TS.now(),
+            dispatchSeq: (b.dispatchSeq || 0) + 1, updatedAt: FV.serverTimestamp(),
+          });
+          console.log("dispatch: course en file relâchée (chauffeur trop loin)", qid);
+          return;
+        }
         if (loc) { up.driverLocation = new GP(loc.lat, loc.lng); up.driverLocationUpdatedAt = FV.serverTimestamp(); }
         tx.update(ref, up);
       });
