@@ -22,7 +22,7 @@ final pendingRideRequestsProvider =
   }
   return ref
       .watch(rideRequestsRepositoryProvider)
-      .watchPendingRequests()
+      .watchPendingRequests(uid ?? '')
       .map((list) => uid == null
           ? list
           : list.where((r) => !r.declinedBy.contains(uid)).toList());
@@ -136,7 +136,7 @@ String _friendly(Object e) {
   if (e is StateError) return e.message;
   final m = e.toString();
   if (m.contains('permission-denied')) {
-    return 'Action refusée. Reconnectez-vous puis réessayez.';
+    return "Cette course n'est plus disponible pour vous.";
   }
   if (m.contains('unavailable') || m.contains('network')) {
     return 'Connexion instable. Réessayez.';

@@ -139,7 +139,10 @@ BookingTrackingState? _mapBookingSnap(
 
   return BookingTrackingState(
     bookingId: snap.id,
-    status: data['status'] as String? ?? 'pending',
+    status: ((data['status'] as String?) == 'queued'
+        ? 'accepted'
+        : (data['status'] as String?)) ??
+        'pending',
     driverId: data['driverId'] as String?,
     driverName: data['driverName'] as String?,
     driverPhone: data['driverPhone'] as String?,

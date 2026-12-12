@@ -11,7 +11,6 @@ service cloud.firestore {
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
-
     function profileComplete() {
       let d = get(/databases/$(database)/documents/drivers/$(request.auth.uid)).data;
       return d.get('phoneNumber', '').size() >= 10
@@ -26,26 +25,23 @@ service cloud.firestore {
       }
     }
 
-    // ─── Chauffeurs ───────────────────────────────────
+    // ─── Chauffeurs : fiche privée, solde géré par le serveur ───
     match /drivers/{driverId} {
-      allow read: if signedIn();
-      // Le solde ne se crédite que côté serveur : l'app ne peut que le faire baisser.
+      allow read: if isOwner(driverId);
       allow create: if isOwner(driverId)
-        && request.resource.data.get('walletBalance', 0) <= 0;
+        && request.resource.data.get('walletBalance', 0) == 0
+        && request.resource.data.get('kycStatus', 'notSubmitted') == 'notSubmitted'
+        && !('walletMinBalance' in request.resource.data);
       allow update: if isOwner(driverId)
-        && (!changed().hasAny(['walletBalance'])
-            || request.resource.data.walletBalance
-                 <= resource.data.get('walletBalance', 0));
+        && !changed().hasAny(['walletBalance', 'walletMinBalance', 'lastWalletUpdate'])
+        && (!changed().hasAny(['kycStatus'])
+            || request.resource.data.kycStatus == 'pendingReview');
       allow delete: if false;
 
       match /walletTransactions/{txId} {
         allow read: if isOwner(driverId);
-        allow create: if isOwner(driverId)
-          && request.resource.data.type == 'debit'
-          && request.resource.data.source == 'commission';
-        allow update, delete: if false;
+        allow write: if false;
       }
-
       match /{sub}/{doc=**} {
         allow read, write: if isOwner(driverId) && sub != 'walletTransactions';
       }
@@ -57,7 +53,8 @@ service cloud.firestore {
       allow read: if signedIn() && (
         resource.data.clientId == request.auth.uid ||
         resource.data.driverId == request.auth.uid ||
-        (resource.data.status == 'pending' && isDriver())
+        (resource.data.status == 'pending' && isDriver()
+          && request.auth.uid in resource.data.offered)
       );
 
       allow create: if signedIn()
@@ -74,8 +71,9 @@ service cloud.firestore {
             'driverBrand', 'driverColor',
             'driverLocation', 'driverLocationUpdatedAt',
             'acceptedAt', 'arrivedAt', 'waitingEndedAt', 'completedAt',
-            'estimatedPrice', 'quotedPrice', 'finalPrice',
+            'estimatedPrice', 'quotedPrice', 'finalPrice', 'fullPrice',
             'commissionRate', 'commissionAmount',
+            'endedEarly', 'billedDistanceM', 'serverPriced', 'priceAdjusted',
             'waitingCost', 'waitingMinutes',
             'pauseCost', 'pauseSeconds', 'pausedAt',
             'declinedBy', 'createdAt'
@@ -86,22 +84,30 @@ service cloud.firestore {
 
         ||
 
-        // Chauffeur assigné : jamais le client, le prix de base ni la note
+        // Chauffeur assigné : jamais le prix, la commission ni la clôture
         (resource.data.get('driverId', null) == request.auth.uid
           && !changed().hasAny([
-            'clientId', 'estimatedPrice', 'commissionRate',
+            'clientId', 'estimatedPrice', 'quotedPrice',
+            'commissionRate', 'commissionAmount',
+            'finalPrice', 'fullPrice', 'endedEarly', 'billedDistanceM',
+            'waitingCost', 'pauseCost',
+            'freeWaitMinutes', 'waitPerMinute', 'freePauseMinutes', 'pausePerMinute',
+            'pricingVersion', 'serverPriced', 'priceAdjusted', 'completedAt',
             'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt'
-          ]))
+          ])
+          && (!changed().hasAny(['status'])
+              || request.resource.data.status != 'completed'))
 
         ||
 
-        // Acceptation d'une course en attente
+        // Acceptation d'une course en attente (profil complet obligatoire)
         (isDriver()
           && resource.data.status == 'pending'
           && request.resource.data.status == 'accepted'
           && request.resource.data.driverId == request.auth.uid
           && !(request.auth.uid in resource.data.get('declinedBy', []))
           && profileComplete()
+          && request.auth.uid in resource.data.get('offered', [])
           && changed().hasOnly([
             'driverId', 'status', 'acceptedAt', 'driverLocation',
             'driverLocationUpdatedAt', 'driverName', 'driverPhone',
@@ -114,25 +120,49 @@ service cloud.firestore {
         // Refus d'une course en attente
         (isDriver()
           && resource.data.status == 'pending'
-          && changed().hasOnly(['declinedBy']))
+          && changed().hasOnly(['declinedBy'])
+          && request.auth.uid in resource.data.get('offered', [])
+          && request.resource.data.declinedBy.toSet()
+               .difference(resource.data.get('declinedBy', []).toSet())
+               .hasOnly([request.auth.uid])
+          && resource.data.get('declinedBy', []).toSet()
+               .difference(request.resource.data.declinedBy.toSet()).size() == 0)
       );
 
       allow delete: if false;
     }
 
-    // ─── À resserrer plus tard (structure non vue) ────
-    // TODO : limiter aux participants une fois les fichiers examinés
-    match /conversations/{document=**} {
-      allow read, write: if signedIn();
+    // ─── Support chauffeur : réservé à son propriétaire ───
+    match /support_chats/{chatId} {
+      allow read, write: if isOwner(chatId);
+      match /{sub=**} {
+        allow read, write: if isOwner(chatId);
+      }
     }
-    match /support_chats/{document=**} {
-      allow read, write: if signedIn();
+    match /support_tickets/{ticketId} {
+      allow read: if signedIn() && resource.data.driverId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.driverId == request.auth.uid;
+      allow update, delete: if false;
     }
-    match /support_tickets/{document=**} {
-      allow read, write: if signedIn();
+
+    // ─── Collections non utilisées par les apps : fermées ───
+    // ─── Concierge (app client) : conversation privée de son propriétaire ───
+    match /conversations/{convId} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid
+        && !changed().hasAny(['userId']);
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow read, create: if signedIn()
+          && get(/databases/$(database)/documents/conversations/$(convId)).data.userId
+               == request.auth.uid;
+        allow update, delete: if false;
+      }
     }
     match /payouts/{document=**} {
-      allow read, write: if signedIn();
+      allow read, write: if false;
     }
 
     // ─── Demandes de recharge (l'agent crédite via le serveur) ───
@@ -149,7 +179,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ─── Offres Luxora (lecture seule, editees depuis la console) ───
+    // ─── Offres Luxora (lecture seule, éditées depuis la console) ───
     match /offers/{offerId} {
       allow read: if signedIn();
       allow write: if false;

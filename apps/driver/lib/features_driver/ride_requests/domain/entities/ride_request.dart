@@ -14,7 +14,7 @@ class RideRequest extends Equatable {
     this.clientName,
     this.quotedPrice,
     this.offerPercent,
-    this.commissionRate = 0.2,
+    this.commissionRate = 0.15,
     this.declinedBy = const [],
   });
 

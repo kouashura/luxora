@@ -1,3 +1,4 @@
+import '../widgets/chain_offer_banner.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -163,7 +164,8 @@ class _ActiveRidePageState extends ConsumerState<ActiveRidePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 16),
-                ActiveRideCard(ride: ride),
+                ChainOfferListener(ride: ride),
+                  ActiveRideCard(ride: ride),
 
                 // ─── Chrono d'attente (si client a confirmé) ───
                 if (ride.status == ActiveRideStatus.waiting &&
@@ -390,6 +392,7 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
   final FlutterTts _tts = FlutterTts();
   bool _voice = true;
   int _spokenStep = -1;
+  String _spokenKey = '';
   int _spokenStage = 0;
 
   final OffRouteDetector _offDetector = OffRouteDetector();
@@ -397,6 +400,7 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
   LatLng? _refTo;
   bool _offRoute = false;
   String _offKey = '';
+  bool _wasRerouting = false;
 
   Future<void> _speak(String text) async {
     try {
@@ -406,8 +410,10 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
   }
 
   void _maybeSpeak(RouteStep step, double meters) {
-    if (_stepIdx != _spokenStep) {
-      _spokenStep = _stepIdx;
+    final key = '${step.type}${step.location.latitude.toStringAsFixed(5)}'
+        '${step.location.longitude.toStringAsFixed(5)}';
+    if (key != _spokenKey) {
+      _spokenKey = key;
       _spokenStage = 0;
     }
     final stage = meters <= 60 ? 2 : (meters <= 300 ? 1 : 0);
@@ -466,7 +472,9 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
     final toPickup = ride.status == ActiveRideStatus.accepted ||
         ride.status == ActiveRideStatus.driverArriving;
 
-    final driverNow = ride.driverLatLng ?? ride.pickupLatLng!;
+    final driverNow = ride.driverLatLng ??
+        ride.pickupLatLng ??
+        const LatLng(5.3599517, -4.0082563);
     if (_routeFrom == null ||
         _statusKey != ride.status ||
         _needsRefresh(driverNow)) {
@@ -501,54 +509,42 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
       _lastSteps = nav?.route?.steps ?? const [];
     }
 
-    // ── Détection de mauvais sens (course en cours uniquement) ──
-    if (ride.status == ActiveRideStatus.inProgress && to != null) {
-      if (fresh != null &&
-          fresh.length > 1 &&
-          (_refRoute.isEmpty || _refTo != to)) {
-        _refRoute = fresh;
-        _refTo = to;
-        _offDetector.reset();
-      }
-      final pos = ride.driverLatLng;
-      if (pos != null && _refRoute.length > 1) {
-        final k = '${pos.latitude},${pos.longitude}';
-        if (k != _offKey) {
-          _offKey = k;
-          final off = _offDetector.update(
-              position: pos, route: _refRoute, destination: to);
-          if (off && !_offRoute) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              setState(() => _offRoute = true);
-              if (_voice) {
-                _speak("Vous vous éloignez de l'itinéraire. Faites demi-tour ou recalculez.");
-              }
-            });
-          }
-        }
-      }
-    } else if (_refRoute.isNotEmpty) {
-      _refRoute = const [];
-      _refTo = null;
-      _offRoute = false;
-      _offDetector.reset();
-    }
-
+    // Guidage : une seule source (NavigationNotifier).
+    if (_offRoute) _offRoute = false;
     RouteStep? turn;
     double turnMeters = 0;
-    if (_lastSteps.length > 1 && ride.driverLatLng != null) {
-      final dNow = ride.driverLatLng!;
-      if (_stepIdx >= _lastSteps.length) _stepIdx = _lastSteps.length - 1;
-      while (_stepIdx < _lastSteps.length - 1 &&
-          _dist(_lastSteps[_stepIdx].location, dNow) < 30) {
-        _stepIdx++;
+    if (nav != null && nav.route != null && to != null) {
+      if (nav.rerouting || nav.offRoute) {
+        turn = RouteStep(
+          instruction: "Recalcul de l'itinéraire…",
+          distanceMeters: 0,
+          location: to,
+          type: 'recalc',
+          modifier: null,
+        );
+      } else if (nav.arrived || nav.nearEnd) {
+        turn = RouteStep(
+          instruction: 'Votre destination est à proximité.',
+          distanceMeters: nav.straightMeters,
+          location: to,
+          type: 'arrive',
+          modifier: null,
+        );
+        turnMeters = nav.straightMeters;
+      } else if (nav.nextStep != null) {
+        turn = nav.nextStep;
+        turnMeters = nav.nextStepMeters;
       }
-      turn = _lastSteps[_stepIdx];
-      turnMeters = _dist(turn.location, dNow);
+    }
+    if (nav != null) {
+      if (nav.rerouting && !_wasRerouting && _voice) {
+        _speak("Recalcul de l'itinéraire.");
+      }
+      _wasRerouting = nav.rerouting;
     }
     if (_voice &&
         turn != null &&
+        turn.type != 'recalc' &&
         (toPickup || ride.status == ActiveRideStatus.inProgress)) {
       _maybeSpeak(turn, turnMeters);
     }
@@ -782,6 +778,7 @@ class _FloatingRideAction extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        ChainOfferListener(ride: ride),
         PauseButton(bookingId: ride.bookingId),
         const SizedBox(width: 10),
         Flexible(child: mainBtn),
@@ -894,6 +891,7 @@ class _TurnBanner extends StatelessWidget {
   final double meters;
 
   IconData get _icon {
+    if (step.type == 'recalc') return Icons.alt_route_rounded;
     if (step.type == 'arrive') return Icons.flag_rounded;
     switch (step.modifier) {
       case 'left':
@@ -912,6 +910,7 @@ class _TurnBanner extends StatelessWidget {
   }
 
   String get _distText {
+    if (step.type == 'recalc') return 'Recalcul…';
     if (meters < 25) return 'Maintenant';
     if (meters < 1000) return 'Dans ${(meters / 10).round() * 10} m';
     return 'Dans ${(meters / 1000).toStringAsFixed(1)} km';

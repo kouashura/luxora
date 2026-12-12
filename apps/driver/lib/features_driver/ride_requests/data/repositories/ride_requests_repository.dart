@@ -8,10 +8,11 @@ class RideRequestsRepository {
 
   final FirebaseFirestore _firestore;
 
-  Stream<List<RideRequest>> watchPendingRequests() {
+  Stream<List<RideRequest>> watchPendingRequests(String uid) {
     return _firestore
         .collection('bookings')
         .where('status', isEqualTo: 'pending')
+        .where('offered', arrayContains: uid)
         .limit(10)
         .snapshots()
         .map((snap) {
@@ -104,6 +105,10 @@ class RideRequestsRepository {
       if (declined.contains(driverId)) {
         throw StateError('Vous avez refusé cette course.');
       }
+      final off = (cur['offered'] as List?) ?? const [];
+      if (cur['dispatchPhase'] != null && !off.contains(driverId)) {
+        throw StateError("Cette course n'est plus disponible.");
+      }
       tx.set(ref, data, SetOptions(merge: true));
     });
   }
@@ -141,7 +146,7 @@ class RideRequestsRepository {
       declinedBy: ((data['declinedBy'] as List?) ?? const [])
           .map((e) => e.toString())
           .toList(),
-      commissionRate: (data['commissionRate'] as num?)?.toDouble() ?? 0.2,
+      commissionRate: (data['commissionRate'] as num?)?.toDouble() ?? 0.15,
     );
   }
 }
