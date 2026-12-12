@@ -262,6 +262,19 @@ export function mountDispatch(app, { admin, db }) {
     } catch (e) { console.error("dispatch rating", e.message); }
   }
 
+  async function cleanStale() {
+    const limit = Date.now() - 3 * 3600 * 1000;
+    for (const [, b] of activeBy) {
+      const last = Math.max(ms(b.updatedAt), ms(b.acceptedAt), ms(b.driverLocationUpdatedAt));
+      if (last && last < limit) {
+        await db.collection("bookings").doc(b.id)
+          .update({ status: "cancelled", cancelledBy: "system", cancelReason: "stale", updatedAt: FV.serverTimestamp() })
+          .catch(() => {});
+        console.log("dispatch: course abandonnée annulée", b.id);
+      }
+    }
+  }
+
   const onErr = (n) => (e) => console.error("dispatch listener", n, e.message);
   db.collection("bookings").where("status", "in", ACTIVE).onSnapshot((s) => {
     activeBy.clear();
@@ -304,6 +317,7 @@ export function mountDispatch(app, { admin, db }) {
     for (const [id, b] of queuedDocs) if (Date.now() - ms(b.queuedAt) > QUEUE_MAX_MS) release(id, b);
     if (tick % 3 === 0) mirror().catch(() => {});
     if (tick % 60 === 1) sweepDays().catch(() => {});
+    if (tick % 60 === 7) cleanStale().catch(() => {});
   }, 5000);
 
   app.post("/rides/queue", async (req, res) => {
