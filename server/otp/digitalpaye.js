@@ -10,6 +10,7 @@ const SECRET = process.env.DIGITALPAYE_SECRET;
 export const OPERATORS = {
   ORANGE_MONEY_CI: { code: "ORANGE", source: "orangeMoney", label: "Orange Money", needsOtp: true },
   MTN_MONEY_CI: { code: "MTN", source: "mtnMoney", label: "MTN MoMo", needsOtp: false },
+  WAVE_MONEY_CI: { code: process.env.DIGITALPAYE_WAVE_CODE || "WAVE", source: "wave", label: "Wave", needsOtp: false },
 };
 
 export async function rawAuth() {
@@ -61,13 +62,37 @@ async function call(method, path, body, extraHeaders = {}) {
   return json;
 }
 
+// Cherche le lien de paiement (https uniquement) dans la réponse de collecte.
+function findUrl(o, depth = 0) {
+  if (!o || typeof o !== "object" || depth > 3) return null;
+  const pref = ["wave_launch_url", "launch_url", "payment_url", "redirect_url", "checkout_url", "urlPayment", "url"];
+  for (const k of pref) if (typeof o[k] === "string" && o[k].startsWith("https://")) return o[k];
+  for (const v of Object.values(o)) {
+    const r = findUrl(v, depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+
 export async function collect(payload) {
   const key = randomUUID(); // même clé si le jeton est renouvelé : pas de double collecte
-  const r = await call("POST", "/v1/collect", payload, { "Idempotency-Key": key });
+  let r;
+  try {
+    r = await call("POST", "/v1/collect", payload, { "Idempotency-Key": key });
+  } catch (e) {
+    if (payload.operator_code === "WAVE" && [400, 404, 422].includes(e.status)) {
+      console.error("wave: code WAVE refusé", e.status, e.detail, "- essai WAVE_CI");
+      r = await call("POST", "/v1/collect", { ...payload, operator_code: "WAVE_CI" }, { "Idempotency-Key": randomUUID() });
+    } else {
+      throw e;
+    }
+  }
   const d = r.data || {};
   if (!d.reference) throw new Error("no_reference");
   const st = d.status && typeof d.status === "object" ? d.status.value : d.status;
-  return { reference: d.reference, status: st };
+  if (String(payload.operator_code || "").startsWith("WAVE"))
+    console.log("wave collect : clés de la réponse =", Object.keys(d));
+  return { reference: d.reference, status: st, url: findUrl(d) };
 }
 
 // state : 'paid' | 'failed' | 'pending'

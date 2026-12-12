@@ -81,8 +81,12 @@ export default function mountWallet(app, { admin, db }) {
     const d = dSnap.data();
 
     const pend = await db.collection("rechargeRequests")
-      .where("uid", "==", req.uid).where("status", "==", "pending").limit(4).get();
-    if (pend.size >= 3) return res.status(429).json({ error: "too_many_pending" });
+      .where("uid", "==", req.uid).where("status", "==", "pending").limit(20).get();
+    const fresh = pend.docs.filter((x) => {
+      const t = x.data().createdAt;
+      return t && t.toMillis() > Date.now() - 30 * 60 * 1000;
+    });
+    if (fresh.length >= 3) return res.status(429).json({ error: "too_many_pending" });
 
     const ref = db.collection("rechargeRequests").doc();
     await ref.set({
@@ -107,7 +111,7 @@ export default function mountWallet(app, { admin, db }) {
         metadata: { uid: req.uid, purpose: "wallet_recharge" },
       });
       await ref.update({ providerRef: c.reference, providerStatus: c.status || null });
-      res.json({ id: ref.id, status: "pending" });
+      res.json({ id: ref.id, status: "pending", ...(c.url ? { url: c.url } : {}) });
     } catch (e) {
       console.error("collect failed:", e.status || "", e.message);
       await ref.update({ status: "failed", error: String(e.detail || e.message).slice(0, 200) });
