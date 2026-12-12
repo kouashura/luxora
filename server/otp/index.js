@@ -6,6 +6,7 @@ import mountWallet from "./wallet.js";
 import mountAgent from "./agent.js";
 import mountWavePages from "./wavepages.js";
 import mountRides from "./rides.js";
+import mountDispatch from "./dispatch.js";
 
 const {
   FIREBASE_SERVICE_ACCOUNT, OTP_SECRET,
@@ -237,6 +238,7 @@ app.post("/otp/verify", checkAppCheck, h(async (req, res) => {
 mountWallet(app, { admin, db });
 mountAgent(app, { admin, db });
 mountWavePages(app);
+mountDispatch(app, { admin, db });
 mountRides(app, { admin, db });
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));
