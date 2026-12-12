@@ -93,6 +93,29 @@ function needs(b) {
   return (b.declinedBy || []).includes(cur);
 }
 
+const _lastLog = new Map();
+function explainOnce(id, b, st, now) {
+  if (now - (_lastLog.get(id) || 0) < 30000) return;
+  _lastLog.set(id, now);
+  const p = pickupOf(b);
+  console.log("dispatch", id, "AUCUN candidat | départ:", p ? p.lat.toFixed(4) + "," + p.lng.toFixed(4) : "COORDONNÉES INTROUVABLES (clés: " + Object.keys(b).filter((k) => /pick|origin|loc/i.test(k)).join("/") + ")", "| chauffeurs en ligne:", st.drivers.length);
+  for (const doc of st.drivers) {
+    const d = doc.data(), why = [];
+    if (d.kycStatus !== "approved") why.push("kyc=" + d.kycStatus);
+    if (String(d.phoneNumber || "").length < 10) why.push("téléphone manquant");
+    if (String(d.vehiclePlate || "").length < 4) why.push("plaque manquante");
+    if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) why.push("solde " + (d.walletBalance || 0));
+    const loc = pt(d.location);
+    if (!loc) why.push("pas de position");
+    else {
+      if (p) why.push("distance " + hav(loc, p).toFixed(1) + " km");
+      why.push("position vieille de " + Math.round((now - ms(d.locationUpdatedAt)) / 60000) + " min");
+    }
+    if (st.activeBy.has(doc.id)) why.push("en course");
+    console.log("  -", doc.id.slice(0, 6), why.join(", ") || "éligible ?");
+  }
+}
+
 export function mountDispatch(app, { admin, db }) {
   if (process.env.DISPATCH_ENABLED === "0") { console.log("dispatch: désactivé"); return; }
   const FV = admin.firestore.FieldValue, TS = admin.firestore.Timestamp, GP = admin.firestore.GeoPoint;
@@ -155,6 +178,7 @@ export function mountDispatch(app, { admin, db }) {
       let list = [];
       for (const R of radii) { list = candidates(b, st, R, excl, now); if (list.length) break; }
       if (!list.length) {
+        explainOnce(id, b, st, now);
         if (prev && (await commit(ref, b, { offered: [], offerExpiresAt: null }))) outcome(prev, declined.has(prev));
         return;
       }
