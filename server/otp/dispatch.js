@@ -1,4 +1,6 @@
 // dispatch.js : choix du chauffeur + course en file d'attente
+import { bookingCategory, driverCategory } from "./vehicles.js";
+
 const ACTIVE = ["accepted", "driver_arriving", "arrived", "waiting", "in_progress"];
 const OFFER_MS = 20000;
 const WIDEN_AFTER_MS = 60000;
@@ -46,6 +48,30 @@ function score(d, prox, idleMs) {
   return W.prox * prox + W.rating * rScore + W.rel * rel + W.reg * reg + W.fair * fair;
 }
 
+const VMODE = process.env.VEHICLE_MATCH || "log"; // off | log | enforce
+const _vlog = new Map();
+function vehicleOk(b, d, uid) {
+  if (VMODE === "off") return true;
+  const now = Date.now();
+  const need = bookingCategory(b);
+  if (!need) {
+    const k = "?" + (b && b.vehicleId);
+    if (now - (_vlog.get(k) || 0) > 600000) {
+      _vlog.set(k, now);
+      console.log("dispatch véhicule: vehicleId non reconnu :", b && b.vehicleId, "(aucun filtre)");
+    }
+    return true;
+  }
+  const have = driverCategory(d);
+  if (have === need) return true;
+  const k = uid + ">" + need + ">" + have;
+  if (now - (_vlog.get(k) || 0) > 60000) {
+    _vlog.set(k, now);
+    console.log("dispatch véhicule:", VMODE === "enforce" ? "EXCLU" : "(test) serait exclu", uid.slice(0, 6), "| chauffeur:", have || "non classé", "| demande:", need);
+  }
+  return VMODE !== "enforce";
+}
+
 function candidates(b, st, R, excl, now) {
   const p = pickupOf(b);
   const free = [], chain = [];
@@ -55,6 +81,7 @@ function candidates(b, st, R, excl, now) {
     if (d.kycStatus !== "approved") continue;
     if (String(d.phoneNumber || "").length < 10 || String(d.vehiclePlate || "").length < 4) continue;
     if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) continue;
+    if (!vehicleOk(b, d, uid)) continue;
     const loc = pt(d.location);
     if (!loc) continue;
     const age = now - Math.max(ms(d.locationUpdatedAt), ms(d.onlineAt));
@@ -104,6 +131,7 @@ function explainOnce(id, b, st, now) {
     if (d.kycStatus !== "approved") why.push("kyc=" + d.kycStatus);
     if (String(d.phoneNumber || "").length < 10) why.push("téléphone manquant");
     if (String(d.vehiclePlate || "").length < 4) why.push("plaque manquante");
+    { const need = bookingCategory(b), have = driverCategory(d); if (need && have !== need) why.push("véhicule " + (have || "non classé") + " ≠ " + need); }
     if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) why.push("solde " + (d.walletBalance || 0));
     const loc = pt(d.location);
     if (!loc) why.push("pas de position");
@@ -379,6 +407,7 @@ export function mountDispatch(app, { admin, db }) {
         if (!qd.empty) fail("Vous avez déjà une course en attente.");
         if (d.kycStatus !== "approved") fail("Compte non validé.");
         if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) fail("Solde insuffisant : rechargez votre portefeuille.");
+        if (!vehicleOk(b, d, uid)) fail("Cette course demande un autre type de véhicule.");
         const loc = pt(d.location), cur = act.docs[0].data();
         const dest = pt(cur.destinationLocation), p = pickupOf(b);
         if (!loc || !dest || !p || Date.now() - ms(d.locationUpdatedAt) > FRESH_BUSY) fail("Position indisponible. Réessayez.");
