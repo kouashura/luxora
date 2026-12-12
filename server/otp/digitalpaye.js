@@ -78,7 +78,12 @@ function findUrl(o, depth = 0) {
 // Code de repli si l'API refuse le premier (versions différentes de l'API).
 const ALT_CODES = { WAVE: "WAVE_CI", MOOV: "MOOV_MONEY_CI" };
 
-export async function collect(payload) {
+export async function collect(input) {
+  // Wave exige des adresses de retour (pages servies par wavepages.js).
+  const base = process.env.PUBLIC_BASE_URL || "https://luxora-otp.onrender.com";
+  const payload = /^WAVE/.test(String(input.operator_code || ""))
+    ? { success_url: base + "/pay/wave/success", error_url: base + "/pay/wave/error", ...input }
+    : input;
   const key = randomUUID(); // même clé si le jeton est renouvelé : pas de double collecte
   let r;
   try {

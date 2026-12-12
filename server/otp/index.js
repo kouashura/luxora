@@ -4,6 +4,7 @@ import admin from "firebase-admin";
 import rateLimit from "express-rate-limit";
 import mountWallet from "./wallet.js";
 import mountAgent from "./agent.js";
+import mountWavePages from "./wavepages.js";
 
 const {
   FIREBASE_SERVICE_ACCOUNT, OTP_SECRET,
@@ -234,5 +235,6 @@ app.post("/otp/verify", checkAppCheck, h(async (req, res) => {
 
 mountWallet(app, { admin, db });
 mountAgent(app, { admin, db });
+mountWavePages(app);
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));
