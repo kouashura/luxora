@@ -112,7 +112,7 @@ function explainOnce(id, b, st, now) {
       const mins = Math.round((now - Math.max(ms(d.locationUpdatedAt), ms(d.onlineAt))) / 60000);
       why.push(mins > 15 ? "POSITION TROP ANCIENNE (" + mins + " min)" : "position " + mins + " min");
     }
-    if (st.activeBy.has(doc.id)) why.push("en course");
+    if (st.activeBy.has(doc.id)) { const a = st.activeBy.get(doc.id); why.push("EN COURSE sur " + a.id + " (statut " + a.status + ")"); }
     console.log("  -", doc.id.slice(0, 6), why.join(", ") || "éligible ?");
   }
 }
