@@ -23,7 +23,9 @@ class WhatsappAuthRepository extends AuthRepositoryImpl {
 
   @override
   Future<String> sendOtp({required String phoneNumber}) async {
-    final phone = phoneNumber.replaceAll(RegExp(r'[\s\-().]'), '');
+    final phone = phoneNumber.contains('@')
+        ? phoneNumber.trim().toLowerCase()
+        : phoneNumber.replaceAll(RegExp(r'[\s\-().]'), '');
     await _api.requestCode(phone);
     // Le numéro normalisé sert d'identifiant de vérification.
     return phone;
@@ -43,7 +45,10 @@ class WhatsappAuthRepository extends AuthRepositoryImpl {
     await ref.set(
       {
         'uid': user.uid,
-        'phoneNumber': user.phoneNumber ?? verificationId,
+        if (verificationId.contains('@'))
+          'email': verificationId
+        else
+          'phoneNumber': user.phoneNumber ?? verificationId,
         if (!exists) 'createdAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),

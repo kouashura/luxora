@@ -124,6 +124,8 @@ class OtpFlowNotifier extends StateNotifier<OtpFlowState> {
           return 'Patientez ${e.retryAfter ?? 60} secondes avant de redemander un code.';
         case 'too_many':
           return 'Trop de demandes. Réessayez dans une heure.';
+        case 'invalid_email':
+          return 'Adresse e-mail invalide.';
         case 'invalid_phone':
           return 'Numéro de téléphone invalide.';
         case 'send_failed':

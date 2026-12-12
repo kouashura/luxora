@@ -20,7 +20,7 @@ class DriverPhonePage extends ConsumerStatefulWidget {
 }
 
 class _DriverPhonePageState extends ConsumerState<DriverPhonePage> {
-  final _controller = TextEditingController(text: '+225');
+  final _controller = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -60,7 +60,7 @@ class _DriverPhonePageState extends ConsumerState<DriverPhonePage> {
       appBar: const LuxoraAppBar(
         forceBackButton: true,
         overline: 'INSCRIPTION',
-        title: 'Téléphone',
+        title: 'Email',
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -72,7 +72,7 @@ class _DriverPhonePageState extends ConsumerState<DriverPhonePage> {
             children: [
               const SizedBox(height: 24),
               Text(
-                'Votre numéro\nde téléphone.',
+                'Votre adresse\nemail.',
                 style: LuxoraTextStyles.displayMedium.copyWith(fontSize: 28),
               ),
               const SizedBox(height: 12),
@@ -85,18 +85,17 @@ class _DriverPhonePageState extends ConsumerState<DriverPhonePage> {
 
               LuxoraTextField(
                 controller: _controller,
-                label: 'Numéro de téléphone',
-                hint: '+225 07 18 14 87 79',
-                prefixIcon: Icons.phone_outlined,
-                keyboardType: TextInputType.phone,
+                label: 'Adresse email',
+                hint: 'vous@exemple.com',
+                prefixIcon: Icons.mail_outline_rounded,
+                keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _sendOtp(),
                 validator: (v) {
                   final value = v?.trim() ?? '';
-                  if (value.isEmpty) return 'Numéro requis';
-                  if (value.length < 8) return 'Numéro trop court';
-                  if (!value.startsWith('+')) {
-                    return 'Format international requis (+225…)';
+                  if (value.isEmpty) return 'Email requis';
+                  if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(value)) {
+                    return 'Email invalide';
                   }
                   return null;
                 },
@@ -124,7 +123,7 @@ class _DriverPhonePageState extends ConsumerState<DriverPhonePage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Mode démo : utilisez le code 123456.',
+                        'Le code est valable 5 minutes. Pensez à vérifier vos spams.',
                         style: LuxoraTextStyles.bodySmall.copyWith(
                           color: LuxoraColors.champagne,
                           fontSize: 11,

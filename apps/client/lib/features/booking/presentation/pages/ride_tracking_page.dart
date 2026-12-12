@@ -248,7 +248,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   DriverInfoCard(
                     name: tracking?.driverName,
                     rating: tracking?.driverRating,
-                    vehicle: tracking?.driverVehicle,
+                    vehicle: tracking?.vehicleLabel,
                     plate: tracking?.driverPlate,
                   ),
 

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'app/app.dart';
@@ -30,6 +31,7 @@ const String _supabaseAnonKey = String.fromEnvironment(
 
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+  WakelockPlus.enable();
   MapboxOptions.setAccessToken(const String.fromEnvironment('MAPBOX_TOKEN'));
   MapboxOptions.setAccessToken(
     const String.fromEnvironment('MAPBOX_TOKEN'),

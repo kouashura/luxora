@@ -34,6 +34,8 @@ class DriverProfileRepository {
     String? email,
     String? vehicleModel,
     String? vehiclePlate,
+    String? vehicleBrand,
+    String? vehicleColor,
     List<String>? languages,
   }) async {
     await _firestore.collection('drivers').doc(uid).set(
@@ -43,6 +45,8 @@ class DriverProfileRepository {
         if (email != null) 'email': email,
         if (vehicleModel != null) 'vehicleModel': vehicleModel,
         if (vehiclePlate != null) 'vehiclePlate': vehiclePlate,
+        if (vehicleBrand != null) 'vehicleBrand': vehicleBrand,
+        if (vehicleColor != null) 'vehicleColor': vehicleColor,
         if (languages != null) 'languages': languages,
         'updatedAt': FieldValue.serverTimestamp(),
       },
@@ -75,6 +79,8 @@ class DriverProfileRepository {
       yearsOfService: (data['yearsOfService'] as int?) ?? 0,
       vehicleModel: data['vehicleModel'] as String?,
       vehiclePlate: data['vehiclePlate'] as String?,
+      vehicleBrand: data['vehicleBrand'] as String?,
+      vehicleColor: data['vehicleColor'] as String?,
       vehiclePhotoUrl: data['vehiclePhotoUrl'] as String?,
       isOnline: data['isOnline'] as bool? ?? false,
       kycStatus: data['kycStatus'] as String? ?? 'pending',

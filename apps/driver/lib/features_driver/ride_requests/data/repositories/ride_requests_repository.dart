@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../domain/entities/ride_request.dart';
+import 'package:luxora_driver/features_driver/wallet/domain/wallet_rules.dart';
 
 class RideRequestsRepository {
   RideRequestsRepository(this._firestore);
@@ -42,8 +43,8 @@ class RideRequestsRepository {
     try {
       final d = await _firestore.collection('drivers').doc(driverId).get();
       final m = d.data() ?? {};
-      final name =
-          '${m['firstName'] ?? ''} ${m['lastName'] ?? ''}'.trim();
+      var name = '${m['firstName'] ?? ''} ${m['lastName'] ?? ''}'.trim();
+      if (name.isEmpty) name = (m['fullName'] ?? '').toString().trim();
       if (name.isNotEmpty) data['driverName'] = name;
       if ((m['phoneNumber'] ?? '').toString().isNotEmpty) {
         data['driverPhone'] = m['phoneNumber'];
@@ -53,6 +54,12 @@ class RideRequestsRepository {
       }
       if ((m['vehiclePlate'] ?? '').toString().isNotEmpty) {
         data['driverPlate'] = m['vehiclePlate'];
+      }
+      if ((m['vehicleBrand'] ?? '').toString().isNotEmpty) {
+        data['driverBrand'] = m['vehicleBrand'];
+      }
+      if ((m['vehicleColor'] ?? '').toString().isNotEmpty) {
+        data['driverColor'] = m['vehicleColor'];
       }
       if (m['rating'] is num) data['driverRating'] = m['rating'];
     } catch (_) {}
@@ -78,6 +85,16 @@ class RideRequestsRepository {
     final ref = _firestore.collection('bookings').doc(bookingId);
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(ref);
+      final drvSnap =
+          await tx.get(_firestore.collection('drivers').doc(driverId));
+      final drv = drvSnap.data() ?? {};
+      final bal = (drv['walletBalance'] as num?)?.toDouble() ?? 0;
+      final minBal = (drv['walletMinBalance'] as num?)?.toDouble() ??
+          kDefaultMinBalance;
+      if (bal < minBal) {
+        throw StateError('Solde insuffisant : rechargez au moins '
+            '${minBal.toStringAsFixed(0)} F pour accepter des courses.');
+      }
       final cur = snap.data();
       if (cur == null) throw StateError('Course introuvable.');
       if (cur['status'] != 'pending') {

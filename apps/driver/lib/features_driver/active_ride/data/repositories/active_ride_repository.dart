@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
@@ -6,8 +8,61 @@ import '../../domain/entities/active_ride.dart';
 import '../../domain/pause_rules.dart';
 import '../../../wallet/data/repositories/wallet_repository.dart';
 
+// ── Réglages du prix d'une course arrêtée avant la destination ──
+/// En dessous de cette distance restante, la course est considérée arrivée.
+const double kArrivalToleranceM = 150;
+
+/// Part minimale du prix annoncé (équivalent d'une prise en charge).
+const double kPartialMinShare = 0.25;
+
+/// Arrondi du prix, en francs.
+const double kPriceRounding = 50;
+
+class PartialFare {
+  const PartialFare(this.price, this.billedM);
+  final double price;
+  final double billedM;
+}
+
+class EarlyEndInfo {
+  const EarlyEndInfo({
+    required this.remainingMeters,
+    required this.traveledMeters,
+    required this.fare,
+    this.plannedKm = 0,
+  });
+  final double plannedKm;
+  final double remainingMeters;
+  final double traveledMeters;
+  final PartialFare fare;
+}
+
+/// Renvoie le prix recalculé, ou null si la course est arrivée (prix complet).
+/// Distance facturée = min(distance roulée, distance avancée vers la
+/// destination) : rouler dans le mauvais sens ne coûte rien au client.
+PartialFare? computePartialFare({
+  required double fullPrice,
+  required double plannedKm,
+  required double remainingM,
+  required double traveledM,
+}) {
+  if (plannedKm < 0.2 || fullPrice <= 0) return null;
+  if (remainingM <= kArrivalToleranceM) return null;
+  final plannedM = plannedKm * 1000;
+  final progressM = (plannedM - remainingM).clamp(0.0, plannedM).toDouble();
+  final billedM = traveledM > 0 ? min(traveledM, progressM) : progressM;
+  final share =
+      (billedM / plannedM).clamp(kPartialMinShare, 1.0).toDouble();
+  final rounded = (fullPrice * share / kPriceRounding).round() * kPriceRounding;
+  return PartialFare(min(fullPrice, rounded), billedM);
+}
+
 class ActiveRideRepository {
   ActiveRideRepository(this._firestore, this._walletRepo);
+
+  /// Posé par l'écran juste avant completeRide() quand le chauffeur termine
+  /// avant la destination.
+  static final Map<String, EarlyEndInfo> pendingEnd = {};
 
   final FirebaseFirestore _firestore;
   final WalletRepository _walletRepo;
@@ -88,7 +143,26 @@ class ActiveRideRepository {
       }
 
       final driverId = data['driverId'] as String?;
-      final price = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
+      final fullPrice = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
+      var price = fullPrice;
+      var endedEarly = false;
+      var billedM = 0.0;
+      final early = ActiveRideRepository.pendingEnd[bookingId];
+      if (early != null) {
+        final fare = computePartialFare(
+          fullPrice: fullPrice,
+          plannedKm: max((data['distanceKm'] as num?)?.toDouble() ?? 0,
+              early.plannedKm),
+          remainingM: early.remainingMeters,
+          traveledM: max(early.traveledMeters,
+              (data['traveledMeters'] as num?)?.toDouble() ?? 0),
+        );
+        if (fare != null) {
+          price = fare.price;
+          billedM = fare.billedM;
+          endedEarly = true;
+        }
+      }
       final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
 
       DocumentReference<Map<String, dynamic>>? driverRef;
@@ -146,6 +220,11 @@ class ActiveRideRepository {
         'pausedAt': FieldValue.delete(),
         'finalPrice': finalPrice,
         'commissionAmount': commission,
+        if (endedEarly) ...{
+          'endedEarly': true,
+          'fullPrice': fullPrice,
+          'billedDistanceM': billedM.round(),
+        },
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
@@ -166,6 +245,7 @@ class ActiveRideRepository {
         });
       }
     });
+    pendingEnd.remove(bookingId);
   }
 
   String _statusToFirestore(ActiveRideStatus status) {

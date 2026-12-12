@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+
 /// Instance Firebase Auth.
 final firebaseAuthProvider = Provider<FirebaseAuth>((ref) {
   return FirebaseAuth.instance;
@@ -16,7 +17,8 @@ final firebaseCurrentUserProvider = Provider<User?>((ref) {
 
 /// UID Firebase courant (null si non connecté).
 final firebaseUidProvider = Provider<String?>((ref) {
-  return ref.watch(firebaseCurrentUserProvider)?.uid;
+  ref.watch(firebaseUidStreamProvider);
+  return FirebaseAuth.instance.currentUser?.uid;
 });
 
 /// Stream de l'UID (pour réactivité).

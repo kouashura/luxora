@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -53,16 +54,64 @@ class WalletActionNotifier extends StateNotifier<WalletActionState> {
     state = const WalletActionState(isLoading: true);
 
     try {
-      await _ref.read(walletRepositoryProvider).credit(
-            driverId: uid,
-            amount: amount,
-            source: source,
-            description: description,
-          );
+      // Recharge directe désactivée : seul le serveur crédite le solde.
+      state = const WalletActionState(
+        error: "Rechargez auprès d'un agent LUXORA.",
+      );
+      return false;
+    } catch (e) {
+      state = WalletActionState(error: e.toString());
+      return false;
+    }
+  }
+
+  /// Demande de recharge à un agent LUXORA (l'agent crédite à distance).
+  Future<bool> requestAgentRecharge({required double amount}) async {
+    final uid = _ref.read(firebaseUidProvider);
+    if (uid == null) {
+      state = const WalletActionState(error: 'Non connecté.');
+      return false;
+    }
+    state = const WalletActionState(isLoading: true);
+    try {
+      final db = _ref.read(firebaseFirestoreDriverProvider);
+      final snap = await db.collection('drivers').doc(uid).get();
+      final m = snap.data() ?? {};
+      final phone = (m['phoneNumber'] ?? '').toString().trim();
+      final plate = (m['vehiclePlate'] ?? '').toString().trim();
+      if (phone.isEmpty || plate.isEmpty) {
+        state = const WalletActionState(
+          error: 'Renseignez votre téléphone et votre immatriculation '
+              'dans « Mon véhicule » avant de demander une recharge.',
+        );
+        return false;
+      }
+      final pending = await db
+          .collection('agentRequests')
+          .where('driverId', isEqualTo: uid)
+          .where('status', isEqualTo: 'pending')
+          .limit(1)
+          .get();
+      if (pending.docs.isNotEmpty) {
+        state = const WalletActionState(
+          error: 'Une demande est déjà en attente. Contactez un agent LUXORA.',
+        );
+        return false;
+      }
+      var name = '${m['firstName'] ?? ''} ${m['lastName'] ?? ''}'.trim();
+      if (name.isEmpty) name = 'Chauffeur';
+      await db.collection('agentRequests').add({
+        'driverId': uid,
+        'driverName': name,
+        'driverPhone': phone,
+        'amount': amount.round(),
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
       state = const WalletActionState();
       return true;
     } catch (e) {
-      state = WalletActionState(error: e.toString());
+      state = WalletActionState(error: 'Demande impossible : $e');
       return false;
     }
   }

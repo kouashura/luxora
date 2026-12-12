@@ -12,6 +12,12 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    function profileComplete() {
+      let d = get(/databases/$(database)/documents/drivers/$(request.auth.uid)).data;
+      return d.get('phoneNumber', '').size() >= 10
+        && d.get('vehiclePlate', '').size() >= 4;
+    }
+
     // ─── Utilisateurs (client) : tout est privé ───────
     match /users/{uid} {
       allow read, write: if isOwner(uid);
@@ -23,10 +29,25 @@ service cloud.firestore {
     // ─── Chauffeurs ───────────────────────────────────
     match /drivers/{driverId} {
       allow read: if signedIn();
-      allow create, update: if isOwner(driverId);
+      // Le solde ne se crédite que côté serveur : l'app ne peut que le faire baisser.
+      allow create: if isOwner(driverId)
+        && request.resource.data.get('walletBalance', 0) <= 0;
+      allow update: if isOwner(driverId)
+        && (!changed().hasAny(['walletBalance'])
+            || request.resource.data.walletBalance
+                 <= resource.data.get('walletBalance', 0));
       allow delete: if false;
-      match /{sub=**} {
-        allow read, write: if isOwner(driverId);
+
+      match /walletTransactions/{txId} {
+        allow read: if isOwner(driverId);
+        allow create: if isOwner(driverId)
+          && request.resource.data.type == 'debit'
+          && request.resource.data.source == 'commission';
+        allow update, delete: if false;
+      }
+
+      match /{sub}/{doc=**} {
+        allow read, write: if isOwner(driverId) && sub != 'walletTransactions';
       }
     }
 
@@ -50,6 +71,7 @@ service cloud.firestore {
           && !changed().hasAny([
             'clientId', 'driverId', 'driverName', 'driverPhone',
             'driverVehicle', 'driverPlate', 'driverRating',
+            'driverBrand', 'driverColor',
             'driverLocation', 'driverLocationUpdatedAt',
             'acceptedAt', 'arrivedAt', 'waitingEndedAt', 'completedAt',
             'estimatedPrice', 'quotedPrice', 'finalPrice',
@@ -79,10 +101,12 @@ service cloud.firestore {
           && request.resource.data.status == 'accepted'
           && request.resource.data.driverId == request.auth.uid
           && !(request.auth.uid in resource.data.get('declinedBy', []))
+          && profileComplete()
           && changed().hasOnly([
             'driverId', 'status', 'acceptedAt', 'driverLocation',
             'driverLocationUpdatedAt', 'driverName', 'driverPhone',
-            'driverVehicle', 'driverPlate', 'driverRating'
+            'driverVehicle', 'driverPlate', 'driverRating',
+            'driverBrand', 'driverColor'
           ]))
 
         ||
@@ -109,6 +133,20 @@ service cloud.firestore {
     }
     match /payouts/{document=**} {
       allow read, write: if signedIn();
+    }
+
+    // ─── Demandes de recharge (l'agent crédite via le serveur) ───
+    match /agentRequests/{reqId} {
+      allow read: if signedIn() && resource.data.driverId == request.auth.uid;
+      allow create: if isOwner(request.resource.data.driverId)
+        && request.resource.data.keys().hasOnly(
+             ['driverId', 'driverName', 'driverPhone', 'amount', 'status', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.amount is int
+        && request.resource.data.amount >= 500
+        && request.resource.data.amount <= 100000
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // ─── Offres Luxora (lecture seule, editees depuis la console) ───

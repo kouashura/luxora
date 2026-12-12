@@ -54,12 +54,16 @@ class OtpApi {
     }
   }
 
-  Future<void> requestCode(String phone) =>
-      _post('/otp/request', {'phone': phone});
+  /// Un identifiant contenant "@" est un e-mail, sinon un numéro.
+  static Map<String, dynamic> _who(String id) => id.contains('@')
+      ? {'channel': 'email', 'email': id}
+      : {'phone': id};
+
+  Future<void> requestCode(String id) => _post('/otp/request', _who(id));
 
   /// Retourne le jeton Firebase personnalisé.
   Future<String> verifyCode(String phone, String code) async {
-    final r = await _post('/otp/verify', {'phone': phone, 'code': code});
+    final r = await _post('/otp/verify', {..._who(phone), 'code': code});
     final token = r['token'] as String?;
     if (token == null || token.isEmpty) throw OtpApiException('server');
     return token;

@@ -40,7 +40,7 @@ class DriverOtpPage extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Nous avons envoyé un code au $phone.',
+              'Nous avons envoyé un code à $phone.',
               style: LuxoraTextStyles.bodyMedium,
             ),
 
@@ -66,7 +66,7 @@ class DriverOtpPage extends ConsumerWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Mode démo : tapez 123456.',
+                      'Vérifiez aussi vos spams si rien n\'arrive.',
                       style: LuxoraTextStyles.bodySmall.copyWith(
                         color: LuxoraColors.champagne,
                         fontSize: 11,
@@ -88,7 +88,14 @@ class DriverOtpPage extends ConsumerWidget {
                 if (!context.mounted) return;
 
                 if (ok) {
-                  context.go(RouteNames.driverKyc);
+                  final st = ref.read(driverSignupProvider).status;
+                  context.go(
+                    st == DriverStatus.approved
+                        ? RouteNames.driverHome
+                        : st == DriverStatus.pendingReview
+                            ? RouteNames.driverPending
+                            : RouteNames.driverKyc,
+                  );
                 } else {
                   final error = ref.read(driverSignupProvider).error;
                   if (error != null) {

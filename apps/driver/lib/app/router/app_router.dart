@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -31,6 +33,23 @@ import 'shell/driver_shell.dart';
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: RouteNames.welcome,
+    redirect: (context, state) async {
+      if (state.matchedLocation != RouteNames.welcome) return null;
+      final u = FirebaseAuth.instance.currentUser;
+      if (u == null || u.isAnonymous) return null;
+      try {
+        final d = await FirebaseFirestore.instance
+            .collection('drivers')
+            .doc(u.uid)
+            .get();
+        final kyc = d.data()?['kycStatus'] as String?;
+        if (kyc == 'approved') return RouteNames.driverHome;
+        if (kyc == 'pendingReview') return RouteNames.driverPending;
+        return RouteNames.driverKyc;
+      } catch (_) {
+        return null;
+      }
+    },
     routes: [
       // Racine → redirige vers welcome
       GoRoute(

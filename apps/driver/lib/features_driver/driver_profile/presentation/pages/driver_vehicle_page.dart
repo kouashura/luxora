@@ -9,6 +9,9 @@ import '../../../../../design_system/foundations/spacing/luxora_spacing.dart';
 import '../../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../../design_system/layouts/luxora_scaffold.dart';
 import '../providers/driver_profile_provider.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../../core/firebase/providers/current_user_provider.dart';
+import '../../../../core/services/providers/driver_location_providers.dart';
 
 class DriverVehiclePage extends ConsumerStatefulWidget {
   const DriverVehiclePage({super.key});
@@ -21,28 +24,64 @@ class DriverVehiclePage extends ConsumerStatefulWidget {
 class _DriverVehiclePageState
     extends ConsumerState<DriverVehiclePage> {
   final _modelController = TextEditingController();
+  final _brandController = TextEditingController();
   final _plateController = TextEditingController();
   final _yearController = TextEditingController();
   final _colorController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _initialized = false;
 
   @override
   void dispose() {
     _modelController.dispose();
+    _brandController.dispose();
     _plateController.dispose();
     _yearController.dispose();
     _colorController.dispose();
+    _phoneController.dispose();
     super.dispose();
+  }
+
+  String _phoneDigits(String v) {
+    var d = v.replaceAll(RegExp(r'\D'), '');
+    if (d.length == 13 && d.startsWith('225')) d = d.substring(3);
+    return d;
+  }
+
+  String _normPhone(String v) => '+225${_phoneDigits(v)}';
+
+  String _normPlate(String v) =>
+      v.toUpperCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  Future<bool> _savePhone() async {
+    final uid = ref.read(firebaseUidProvider);
+    if (uid == null) return false;
+    try {
+      await ref
+          .read(firebaseFirestoreDriverProvider)
+          .collection('drivers')
+          .doc(uid)
+          .set({
+        'phoneNumber': _normPhone(_phoneController.text),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    final ok = await ref.read(profileActionProvider.notifier).update(
+    var ok = await ref.read(profileActionProvider.notifier).update(
           vehicleModel: _modelController.text.trim(),
-          vehiclePlate: _plateController.text.trim(),
+          vehiclePlate: _normPlate(_plateController.text),
+          vehicleBrand: _brandController.text.trim(),
+          vehicleColor: _colorController.text.trim(),
         );
+    if (ok) ok = await _savePhone();
 
     if (!mounted) return;
 
@@ -64,6 +103,9 @@ class _DriverVehiclePageState
       if (!_initialized && profile != null) {
         _modelController.text = profile.vehicleModel ?? '';
         _plateController.text = profile.vehiclePlate ?? '';
+        _brandController.text = profile.vehicleBrand ?? '';
+        _colorController.text = profile.vehicleColor ?? '';
+        _phoneController.text = profile.phoneNumber;
         _initialized = true;
       }
     });
@@ -90,7 +132,7 @@ class _DriverVehiclePageState
               ),
               const SizedBox(height: 12),
               Text(
-                'Les informations de votre véhicule LUXORA.',
+                'Téléphone et véhicule : tous les champs marqués sont obligatoires pour recevoir des courses.',
                 style: LuxoraTextStyles.bodyMedium,
               ),
 
@@ -133,9 +175,29 @@ class _DriverVehiclePageState
               const SizedBox(height: LuxoraSpacing.xl),
 
               LuxoraTextField(
+                controller: _phoneController,
+                label: 'Téléphone',
+                hint: '07 00 00 00 00',
+                prefixIcon: Icons.phone_outlined,
+                keyboardType: TextInputType.phone,
+                validator: (v) => _phoneDigits(v ?? '').length == 10
+                    ? null
+                    : 'Numéro à 10 chiffres requis',
+              ),
+              const SizedBox(height: LuxoraSpacing.lg),
+              LuxoraTextField(
+                controller: _brandController,
+                label: 'Marque',
+                hint: 'Mercedes',
+                prefixIcon: Icons.directions_car_outlined,
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Marque requise' : null,
+              ),
+              const SizedBox(height: LuxoraSpacing.lg),
+              LuxoraTextField(
                 controller: _modelController,
                 label: 'Modèle',
-                hint: 'Mercedes Classe S',
+                hint: 'Classe S',
                 prefixIcon: Icons.directions_car_outlined,
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'Modèle requis' : null,
@@ -146,8 +208,14 @@ class _DriverVehiclePageState
                 label: 'Immatriculation',
                 hint: 'AB-123-CD',
                 prefixIcon: Icons.badge_outlined,
-                validator: (v) =>
-                    (v ?? '').trim().isEmpty ? 'Immatriculation requise' : null,
+                validator: (v) {
+                  final t = _normPlate(v ?? '');
+                  if (t.isEmpty) return 'Immatriculation requise';
+                  return RegExp(r'^[A-Z0-9][A-Z0-9 \-]{3,14}[A-Z0-9]$')
+                          .hasMatch(t)
+                      ? null
+                      : 'Format invalide (ex : 1234 AB 01)';
+                },
               ),
               const SizedBox(height: LuxoraSpacing.lg),
               LuxoraTextField(
@@ -163,6 +231,8 @@ class _DriverVehiclePageState
                 label: 'Couleur',
                 hint: 'Noir obsidienne',
                 prefixIcon: Icons.palette_outlined,
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Couleur requise' : null,
               ),
 
               const SizedBox(height: LuxoraSpacing.xl),

@@ -90,6 +90,8 @@ class RideCompletedPage extends ConsumerWidget {
           final pauseCost = (data['pauseCost'] as num?)?.toDouble() ?? 0;
           final pauseMin = ((data['pauseSeconds'] as num?)?.toInt() ?? 0) ~/ 60;
           final clientName = data['clientName'] as String?;
+          final endedEarly = data['endedEarly'] == true;
+          final fullPriceAnnounced = (data['fullPrice'] as num?)?.toDouble();
 
           final completedAt =
               (data['completedAt'] as Timestamp?)?.toDate() ?? DateTime.now();
@@ -195,9 +197,19 @@ class RideCompletedPage extends ConsumerWidget {
                     child: Column(
                       children: [
                         _DetailRow(
-                          label: 'Prix course',
-                          value: '${estimatedPrice.toStringAsFixed(0)} F',
+                          label: endedEarly ? 'Course écourtée' : 'Prix course',
+                          value:
+                              '${(finalPrice - waitingCost - pauseCost).toStringAsFixed(0)} F',
                         ),
+                        if (endedEarly && fullPriceAnnounced != null) ...[
+                          const Divider(
+                              color: LuxoraColors.divider, height: 24),
+                          _DetailRow(
+                            label: 'Prix annoncé',
+                            value: '${fullPriceAnnounced.toStringAsFixed(0)} F',
+                            valueColor: LuxoraColors.textSecondary,
+                          ),
+                        ],
                         if (waitingCost > 0) ...[
                           const Divider(
                             color: LuxoraColors.divider,
@@ -317,19 +329,28 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text(
-          label,
-          style: LuxoraTextStyles.bodySmall.copyWith(
-            fontSize: 13,
-            color: LuxoraColors.textSecondary,
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: LuxoraTextStyles.bodySmall.copyWith(
+              fontSize: 13,
+              color: LuxoraColors.textSecondary,
+            ),
           ),
         ),
-        const Spacer(),
-        Text(
-          value,
-          style: LuxoraTextStyles.labelLarge.copyWith(
-            fontSize: 13,
-            color: valueColor,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: LuxoraTextStyles.labelLarge.copyWith(
+              fontSize: 13,
+              color: valueColor,
+            ),
           ),
         ),
       ],

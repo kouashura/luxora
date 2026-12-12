@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:luxora_driver/features_driver/wallet/presentation/providers/ride_eligibility_provider.dart';
 
 import '../../../../core/firebase/providers/current_user_provider.dart';
 import '../../../../core/services/providers/driver_location_providers.dart';
@@ -16,6 +17,9 @@ final rideRequestsRepositoryProvider =
 final pendingRideRequestsProvider =
     StreamProvider.autoDispose<List<RideRequest>>((ref) {
   final uid = ref.watch(firebaseUidProvider);
+  if (!ref.watch(canReceiveRidesProvider)) {
+    return Stream.value(const <RideRequest>[]);
+  }
   return ref
       .watch(rideRequestsRepositoryProvider)
       .watchPendingRequests()
@@ -50,7 +54,10 @@ class RideActionNotifier extends StateNotifier<RideActionState> {
 
   Future<bool> accept(RideRequest request) async {
     final uid = _ref.read(firebaseUidProvider);
-    if (uid == null) return false;
+    if (uid == null) {
+      state = state.copyWith(error: 'Session expirée : reconnectez-vous.');
+      return false;
+    }
 
     state = state.copyWith(
       processingIds: {...state.processingIds, request.bookingId},
@@ -60,7 +67,15 @@ class RideActionNotifier extends StateNotifier<RideActionState> {
     try {
       // Récupère la position actuelle du chauffeur
       final locationService = _ref.read(driverLocationServiceProvider);
-      final position = await locationService.getCurrentPosition();
+      dynamic position;
+      try {
+        position = await locationService
+            .getCurrentPosition()
+            .timeout(const Duration(seconds: 6));
+      } catch (e) {
+        debugPrint('ACCEPT: position indisponible ($e)');
+        position = null;
+      }
 
       await _ref.read(rideRequestsRepositoryProvider).acceptRide(
             bookingId: request.bookingId,
@@ -77,10 +92,11 @@ class RideActionNotifier extends StateNotifier<RideActionState> {
       );
       return true;
     } catch (e) {
+      debugPrint('ACCEPT ERREUR: $e');
       state = RideActionState(
         processingIds:
             state.processingIds.difference({request.bookingId}),
-        error: e.toString(),
+        error: _friendly(e),
       );
       return false;
     }
@@ -109,11 +125,23 @@ class RideActionNotifier extends StateNotifier<RideActionState> {
       state = RideActionState(
         processingIds:
             state.processingIds.difference({request.bookingId}),
-        error: e.toString(),
+        error: _friendly(e),
       );
       return false;
     }
   }
+}
+
+String _friendly(Object e) {
+  if (e is StateError) return e.message;
+  final m = e.toString();
+  if (m.contains('permission-denied')) {
+    return 'Action refusée. Reconnectez-vous puis réessayez.';
+  }
+  if (m.contains('unavailable') || m.contains('network')) {
+    return 'Connexion instable. Réessayez.';
+  }
+  return 'Impossible de traiter la course. Réessayez.';
 }
 
 final rideActionProvider =

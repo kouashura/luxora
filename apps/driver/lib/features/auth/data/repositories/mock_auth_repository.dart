@@ -81,7 +81,7 @@ class MockAuthRepository implements AuthRepository {
       throw Exception('Aucun numéro en attente. Renvoyez un code.');
     }
 
-    final uid = 'mock_${DateTime.now().millisecondsSinceEpoch}';
+    final uid = 'drv_${_pendingPhone!.replaceAll(RegExp(r'\D'), '')}';
     final user = UserEntity(
       uid: uid,
       phoneNumber: _pendingPhone!,

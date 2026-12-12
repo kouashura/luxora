@@ -1,14 +1,16 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' as ll;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
 import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 
 class RouteMarker {
   const RouteMarker(this.position, {this.filled = false});
-  final LatLng position;
+  final ll.LatLng position;
   final bool filled;
 }
 
@@ -23,16 +25,26 @@ class RideRouteMap extends StatefulWidget {
     this.topPadding = 80,
     this.congestion = const [],
     this.showDriverMarker = false,
+    this.heading,
+    this.progressIndex = 0,
+    this.progressPoint,
   });
 
-  final List<LatLng> route;
+  final List<ll.LatLng> route;
   final List<RouteMarker> markers;
-  final LatLng? driverPosition;
+  final ll.LatLng? driverPosition;
   final bool followDriver;
   final double bottomPadding;
   final double topPadding;
   final List<String> congestion;
   final bool showDriverMarker;
+
+  /// Cap (0-360°) fourni par le moteur de navigation.
+  final double? heading;
+
+  /// Tronçon déjà parcouru (grisé) : index sur le tracé + point accroché.
+  final int progressIndex;
+  final ll.LatLng? progressPoint;
 
   @override
   State<RideRouteMap> createState() => _RideRouteMapState();
@@ -46,12 +58,17 @@ class _RideRouteMapState extends State<RideRouteMap> {
   late bool _follow = widget.followDriver;
   int _styleIdx = 1;
   bool _userMoved = false;
-  CircleAnnotationManager? _driverMgr;
-  CircleAnnotation? _driverAnn;
+  PointAnnotationManager? _driverMgr;
+  PointAnnotation? _driverAnn;
+  Uint8List? _arrow;
+  bool _creating = false;
+  Timer? _resume;
   Timer? _anim;
-  LatLng? _shownDriver;
+  ll.LatLng? _shownDriver;
   double _bearing = 0;
-  static const _geo = Distance();
+  PolylineAnnotation? _done;
+  bool _doneBusy = false;
+  static const _geo = ll.Distance();
   static const _styles = [
     'mapbox://styles/mapbox/light-v11',
     'mapbox://styles/mapbox/navigation-day-v1',
@@ -85,7 +102,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
     }
   }
 
-  Position _p(LatLng l) => Position(l.longitude, l.latitude);
+  Position _p(ll.LatLng l) => Position(l.longitude, l.latitude);
 
   String _signature() {
     final r = widget.route;
@@ -112,37 +129,80 @@ class _RideRouteMapState extends State<RideRouteMap> {
     );
     // Puck natif : suit le GPS en temps réel, avec pulsation dorée
     await map.location.updateSettings(LocationComponentSettings(
-      enabled: true,
+      enabled: widget.driverPosition == null,
       pulsingEnabled: true,
       pulsingColor: LuxoraColors.champagne.value,
     ));
     _lines = await map.annotations.createPolylineAnnotationManager();
     _circles = await map.annotations.createCircleAnnotationManager();
-    _driverMgr = await map.annotations.createCircleAnnotationManager();
+    _creating = false;
+    _driverMgr = await map.annotations.createPointAnnotationManager();
+    await _driverMgr!.setIconRotationAlignment(IconRotationAlignment.MAP);
+    await _driverMgr!.setIconAllowOverlap(true);
+    await _driverMgr!.setIconIgnorePlacement(true);
     await _moveDriver(widget.driverPosition, animate: false);
     await _draw();
     await _applyCamera();
   }
 
-  Future<void> _moveDriver(LatLng? target, {bool animate = true}) async {
+  Future<Uint8List> _buildArrow() async {
+    const s = 128.0;
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    const center = Offset(s / 2, s / 2);
+    c.drawCircle(center, 58, Paint()..color = const Color(0x22D4AF37));
+    c.drawCircle(center, 42, Paint()..color = const Color(0x44D4AF37));
+    final path = Path()
+      ..moveTo(s / 2, 18)
+      ..lineTo(s / 2 + 32, s - 28)
+      ..lineTo(s / 2, s - 46)
+      ..lineTo(s / 2 - 32, s - 28)
+      ..close();
+    c.drawShadow(path, Colors.black, 6, true);
+    c.drawPath(
+      path,
+      Paint()
+        ..color = LuxoraColors.obsidian
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 14
+        ..strokeJoin = StrokeJoin.round,
+    );
+    c.drawPath(path, Paint()..color = LuxoraColors.champagne);
+    c.drawLine(
+      const Offset(s / 2, 30),
+      const Offset(s / 2, s - 50),
+      Paint()
+        ..color = const Color(0x66FFFFFF)
+        ..strokeWidth = 3,
+    );
+    final img = await rec.endRecording().toImage(s.toInt(), s.toInt());
+    final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+    return bd!.buffer.asUint8List();
+  }
+
+  Future<void> _moveDriver(ll.LatLng? target, {bool animate = true}) async {
     final mgr = _driverMgr;
-    if (!widget.showDriverMarker || mgr == null || target == null) return;
+    if (mgr == null || target == null) return;
     final from = _shownDriver;
     if (_driverAnn == null) {
-      _driverAnn = await mgr.create(CircleAnnotationOptions(
+      if (_creating) return;
+      _creating = true;
+      _arrow ??= await _buildArrow();
+      _driverAnn = await mgr.create(PointAnnotationOptions(
         geometry: Point(coordinates: _p(target)),
-        circleRadius: 11,
-        circleColor: LuxoraColors.champagne.value,
-        circleStrokeColor: LuxoraColors.obsidian.value,
-        circleStrokeWidth: 4,
+        image: _arrow,
+        iconSize: 0.8,
+        iconRotate: _bearing,
       ));
       _shownDriver = target;
+      _creating = false;
       return;
     }
     _anim?.cancel();
     if (!animate || from == null) {
       final a = _driverAnn!;
       a.geometry = Point(coordinates: _p(target));
+      a.iconRotate = _bearing;
       await mgr.update(a);
       _shownDriver = target;
       return;
@@ -157,9 +217,10 @@ class _RideRouteMapState extends State<RideRouteMap> {
       final a = _driverAnn;
       if (a != null) {
         a.geometry = Point(coordinates: Position(lng, lat));
+        a.iconRotate = _bearing;
         await mgr.update(a);
       }
-      _shownDriver = LatLng(lat, lng);
+      _shownDriver = ll.LatLng(lat, lng);
       if (i >= steps) t.cancel();
     });
   }
@@ -167,6 +228,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
   @override
   void dispose() {
     _anim?.cancel();
+    _resume?.cancel();
     super.dispose();
   }
 
@@ -178,6 +240,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
 
     await lines.deleteAll();
     await circles.deleteAll();
+    _done = null;
 
     if (widget.route.length >= 2) {
       final coords = [for (final p in widget.route) _p(p)];
@@ -219,6 +282,46 @@ class _RideRouteMapState extends State<RideRouteMap> {
         circleStrokeWidth: 3,
       ));
     }
+    await _updateDone();
+  }
+
+  Future<void> _updateDone() async {
+    final lines = _lines;
+    final pt = widget.progressPoint;
+    if (lines == null || pt == null || widget.route.length < 2 || _doneBusy) {
+      return;
+    }
+    _doneBusy = true;
+    try {
+      final idx =
+          widget.progressIndex.clamp(0, widget.route.length - 1).toInt();
+      final coords = [
+        for (var i = 0; i <= idx; i++) _p(widget.route[i]),
+        _p(pt),
+      ];
+      if (coords.length < 2) return;
+      final geom = LineString(coordinates: coords);
+      if (_done == null) {
+        _done = await lines.create(PolylineAnnotationOptions(
+          geometry: geom,
+          lineColor: 0xFF8A8A8A,
+          lineWidth: 9,
+          lineOpacity: 0.9,
+        ));
+      } else {
+        _done!.geometry = geom;
+        await lines.update(_done!);
+      }
+    } catch (_) {
+      _done = null;
+    } finally {
+      _doneBusy = false;
+    }
+  }
+
+  double _blend(double from, double to) {
+    final d = ((to - from + 540) % 360) - 180;
+    return (from + d * 0.5 + 360) % 360;
   }
 
   Future<void> _applyCamera() async {
@@ -233,7 +336,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
     final pos = widget.driverPosition;
     if (_map == null || pos == null) return;
     await _map!.easeTo(
-      CameraOptions(center: Point(coordinates: _p(pos)), zoom: 16.5, pitch: 50, bearing: _bearing),
+      CameraOptions(center: Point(coordinates: _p(_geo.offset(pos, 35, _bearing))), zoom: 16.5, pitch: 50, bearing: _bearing),
       MapAnimationOptions(duration: 800),
     );
   }
@@ -265,11 +368,12 @@ class _RideRouteMapState extends State<RideRouteMap> {
   @override
   void didUpdateWidget(covariant RideRouteMap old) {
     super.didUpdateWidget(old);
+    if (widget.heading != null) _bearing = _blend(_bearing, widget.heading!);
 
     if (old.driverPosition != widget.driverPosition) {
       final n = widget.driverPosition;
       final o = old.driverPosition;
-      if (n != null && o != null && _geo(o, n) > 4) {
+      if (widget.heading == null && n != null && o != null && _geo(o, n) > 4) {
         _bearing = (_geo.bearing(o, n) + 360) % 360;
       }
       _moveDriver(n);
@@ -286,6 +390,11 @@ class _RideRouteMapState extends State<RideRouteMap> {
       _draw().then((_) {
         if (!_follow && !_userMoved) _fitAll();
       });
+    }
+
+    if (old.progressIndex != widget.progressIndex ||
+        old.progressPoint != widget.progressPoint) {
+      _updateDone();
     }
 
     // Suivi du chauffeur
@@ -305,6 +414,18 @@ class _RideRouteMapState extends State<RideRouteMap> {
               if (e.delta.distance < 3) return;
               _userMoved = true;
               if (_follow) setState(() => _follow = false);
+            },
+            onPointerUp: (_) {
+              if (!widget.followDriver) return;
+              _resume?.cancel();
+              _resume = Timer(const Duration(seconds: 8), () {
+                if (!mounted) return;
+                setState(() {
+                  _follow = true;
+                  _userMoved = false;
+                });
+                _applyCamera();
+              });
             },
             child: MapWidget(
             key: ValueKey('rideRouteMap$_styleIdx'),

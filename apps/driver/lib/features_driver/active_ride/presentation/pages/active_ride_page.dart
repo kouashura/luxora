@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../providers/navigation_controller.dart';
+import '../widgets/nav_banner.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../../core/services/routing_service.dart';
+import '../../../../../core/services/off_route_detector.dart';
 
 import '../../../../../app/router/route_names.dart';
 import '../../../../../design_system/components/navigation/luxora_app_bar.dart';
@@ -26,6 +29,7 @@ import '../widgets/pause_widgets.dart';
 import '../widgets/cancel_widgets.dart';
 import '../widgets/confirm_complete.dart';
 import '../../../../../core/services/providers/driver_location_providers.dart';
+import '../../data/repositories/active_ride_repository.dart';
 
 const int _kWaitingRate = 500;
 const int _kFreeWaitingMinutes = 3;
@@ -388,6 +392,12 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
   int _spokenStep = -1;
   int _spokenStage = 0;
 
+  final OffRouteDetector _offDetector = OffRouteDetector();
+  List<LatLng> _refRoute = const [];
+  LatLng? _refTo;
+  bool _offRoute = false;
+  String _offKey = '';
+
   Future<void> _speak(String text) async {
     try {
       await _tts.setLanguage('fr-FR');
@@ -415,6 +425,24 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
     super.dispose();
   }
 
+  Future<void> _recalculate(LatLng from, LatLng dest) async {
+    setState(() => _offRoute = false);
+    final r = await RoutingService().getRoute(origin: from, destination: dest);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (r == null || r.points.length < 2) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Impossible de recalculer. Vérifiez la connexion.')));
+      return;
+    }
+    _refRoute = r.points;
+    _refTo = dest;
+    _offDetector.reset();
+    messenger.showSnackBar(SnackBar(
+        content: Text('Nouvel itinéraire : ${r.distanceText} · ${r.durationText}')));
+    if (_voice) _speak('Itinéraire recalculé.');
+  }
+
   bool _needsRefresh(LatLng d) {
     final f = _routeFrom;
     if (f == null) return true;
@@ -429,6 +457,8 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
     }
     return false;
   }
+
+  String _fedKey = '';
 
   @override
   Widget build(BuildContext context) {
@@ -447,15 +477,62 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
     final LatLng? to =
         toPickup ? ride.pickupLatLng : ride.destinationLatLng;
 
-    final routeAsync = to == null
-        ? null
-        : ref.watch(rideRouteProvider(RouteKey(from, to)));
-    final fresh = routeAsync?.valueOrNull?.points;
+    final nav = to == null ? null : ref.watch(navigationProvider(to));
+
+    // Envoie la position au moteur (hors build, une seule fois par position).
+    if (to != null) {
+      final pos = ride.driverLatLng ?? driverNow;
+      final key = '${to.latitude},${to.longitude},'
+          '${pos.latitude},${pos.longitude}';
+      if (key != _fedKey) {
+        _fedKey = key;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ref.read(navigationProvider(to).notifier).update(pos);
+        });
+      }
+    }
+
+    final fresh = nav?.route?.points;
     if (fresh != null && fresh.isNotEmpty) {
       if (!identical(_lastRoute, fresh)) _stepIdx = 1;
       _lastRoute = fresh;
-      _lastCongestion = routeAsync?.valueOrNull?.congestion ?? const [];
-      _lastSteps = routeAsync?.valueOrNull?.steps ?? const [];
+      _lastCongestion = nav?.route?.congestion ?? const [];
+      _lastSteps = nav?.route?.steps ?? const [];
+    }
+
+    // ── Détection de mauvais sens (course en cours uniquement) ──
+    if (ride.status == ActiveRideStatus.inProgress && to != null) {
+      if (fresh != null &&
+          fresh.length > 1 &&
+          (_refRoute.isEmpty || _refTo != to)) {
+        _refRoute = fresh;
+        _refTo = to;
+        _offDetector.reset();
+      }
+      final pos = ride.driverLatLng;
+      if (pos != null && _refRoute.length > 1) {
+        final k = '${pos.latitude},${pos.longitude}';
+        if (k != _offKey) {
+          _offKey = k;
+          final off = _offDetector.update(
+              position: pos, route: _refRoute, destination: to);
+          if (off && !_offRoute) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              setState(() => _offRoute = true);
+              if (_voice) {
+                _speak("Vous vous éloignez de l'itinéraire. Faites demi-tour ou recalculez.");
+              }
+            });
+          }
+        }
+      }
+    } else if (_refRoute.isNotEmpty) {
+      _refRoute = const [];
+      _refTo = null;
+      _offRoute = false;
+      _offDetector.reset();
     }
 
     RouteStep? turn;
@@ -486,15 +563,26 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
             route: _lastRoute,
             congestion: _lastCongestion,
             markers: [if (to != null) RouteMarker(to)],
-            driverPosition: ride.driverLatLng,
+            driverPosition: nav?.snapped ?? ride.driverLatLng,
+            progressIndex: nav?.snapIndex ?? 0,
+            progressPoint: nav?.snapped,
             followDriver: follow,
+            heading: nav?.bearing,
+            showDriverMarker: true,
             bottomPadding: ride.status == ActiveRideStatus.inProgress ? 110 : (toPickup ? 170 : 300),
             topPadding: ride.status == ActiveRideStatus.inProgress ? 80 : 190,
           ),
         ),
-        if (ride.status == ActiveRideStatus.inProgress)
+        if (ride.status == ActiveRideStatus.inProgress && nav != null)
           Positioned(
             top: 12,
+            left: 16,
+            right: 72,
+            child: SafeArea(child: NavBanner(nav: nav)),
+          ),
+        if (ride.status == ActiveRideStatus.inProgress)
+          Positioned(
+            top: 104,
             left: 16,
             child: SafeArea(
               child: Container(
@@ -507,7 +595,7 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
                       color: LuxoraColors.champagne.withOpacity(0.5)),
                 ),
                 child: Text(
-                  '${routeAsync?.valueOrNull?.durationText ?? '--'}  ·  ${routeAsync?.valueOrNull?.distanceText ?? '--'}',
+                  '${nav?.route != null ? nav!.durationText : '--'}  ·  ${nav?.route != null ? nav!.distanceText : '--'}',
                   style: LuxoraTextStyles.labelLarge.copyWith(fontSize: 14),
                 ),
               ),
@@ -521,13 +609,13 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
           child: _RouteInfoCard(
             ride: ride,
             toPickup: toPickup,
-            loading: (routeAsync?.isLoading ?? false) && _lastRoute.isEmpty,
-            etaText: routeAsync?.valueOrNull?.etaText,
-            distanceText: routeAsync?.valueOrNull?.distanceText ??
+            loading: (nav?.loading ?? false) && _lastRoute.isEmpty,
+            etaText: nav?.route == null ? null : _etaOf(nav!.remainingSeconds),
+            distanceText: (nav?.route != null ? nav!.distanceText : null) ??
                 (!toPickup && ride.distanceKm != null
                     ? '${ride.distanceKm!.toStringAsFixed(1)} km'
                     : null),
-            durationText: routeAsync?.valueOrNull?.durationText ??
+            durationText: (nav?.route != null ? nav!.durationText : null) ??
                 (!toPickup && ride.durationMin != null
                     ? '${ride.durationMin} min'
                     : null),
@@ -574,6 +662,18 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
                 if (toPickup || ride.status == ActiveRideStatus.inProgress) ...[
                   if (ride.status == ActiveRideStatus.inProgress)
                     PauseBanner(bookingId: ride.bookingId),
+                  if (_offRoute &&
+                      ride.status == ActiveRideStatus.inProgress &&
+                      to != null) ...[
+                    _OffRouteBanner(
+                      onKeep: () {
+                        _offDetector.snooze();
+                        setState(() => _offRoute = false);
+                      },
+                      onRecalculate: () => _recalculate(driverNow, to),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   if (turn != null) ...[
                     _TurnBanner(step: turn, meters: turnMeters),
                     const SizedBox(height: 8),
@@ -635,7 +735,13 @@ class _FloatingRideAction extends ConsumerWidget {
       label = 'Terminer la course';
       icon = Icons.check_rounded;
       action = () async {
-        if (!await confirmCompleteRide(context)) return;
+        final early = _earlyEndInfo(ref, ride);
+        if (early != null) {
+          if (!await _confirmEarlyEnd(context, ride, early)) return;
+          ActiveRideRepository.pendingEnd[ride.bookingId] = early;
+        } else if (!await confirmCompleteRide(context)) {
+          return;
+        }
         await notifier.completeRide(ride.bookingId);
       };
     } else if (st == ActiveRideStatus.driverArriving) {
@@ -918,6 +1024,126 @@ class _ExternalNavButton extends StatelessWidget {
         ),
       ),
       child: const Icon(Icons.open_in_new_rounded),
+    );
+  }
+}
+
+
+String _etaOf(double seconds) {
+  final t = DateTime.now().add(Duration(seconds: seconds.round()));
+  return '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}';
+}
+
+
+// ─── Fin de course avant la destination ──────────────────
+/// null = le chauffeur est arrivé (ou position inconnue) : prix complet.
+EarlyEndInfo? _earlyEndInfo(WidgetRef ref, ActiveRide ride) {
+  final d = ride.driverLatLng;
+  final dest = ride.destinationLatLng;
+  if (d == null || dest == null) return null;
+  // Distance à vol d'oiseau × 1,2 pour approcher la distance par la route.
+  final remaining = const Distance()(d, dest) * 1.2;
+  final traveled = ref.read(driverLocationServiceProvider).traveledMeters;
+  var plannedKm = ride.distanceKm ?? 0;
+  if (plannedKm < 0.2) {
+    final pk = ride.pickupLatLng;
+    // ignore: unnecessary_null_comparison
+    if (pk != null) plannedKm = const Distance()(pk, dest) * 1.2 / 1000;
+  }
+  final fare = computePartialFare(
+    fullPrice: ride.estimatedPrice,
+    plannedKm: plannedKm,
+    remainingM: remaining,
+    traveledM: traveled,
+  );
+  if (fare == null) return null;
+  return EarlyEndInfo(
+    remainingMeters: remaining,
+    traveledMeters: traveled,
+    fare: fare,
+    plannedKm: plannedKm,
+  );
+}
+
+Future<bool> _confirmEarlyEnd(
+    BuildContext context, ActiveRide ride, EarlyEndInfo e) async {
+  final km = (e.remainingMeters / 1000).toStringAsFixed(1);
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: LuxoraColors.graphite,
+      title: Text('Destination non atteinte',
+          style: LuxoraTextStyles.labelLarge),
+      content: Text(
+        'Vous êtes à environ $km km de la destination.\n\n'
+        'Le prix sera recalculé selon la distance réellement parcourue : '
+        '${e.fare.price.toStringAsFixed(0)} F '
+        'au lieu de ${ride.estimatedPrice.toStringAsFixed(0)} F '
+        '(hors attente et pauses).',
+        style: LuxoraTextStyles.bodyMedium,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Continuer la course'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Terminer ici'),
+        ),
+      ],
+    ),
+  );
+  return r == true;
+}
+
+class _OffRouteBanner extends StatelessWidget {
+  const _OffRouteBanner({required this.onKeep, required this.onRecalculate});
+
+  final VoidCallback onKeep;
+  final VoidCallback onRecalculate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: LuxoraColors.obsidian.withOpacity(0.96),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: LuxoraColors.error.withOpacity(0.8)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded,
+                  color: LuxoraColors.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  "Vous vous éloignez de l'itinéraire. Faites demi-tour ou recalculez.",
+                  style: LuxoraTextStyles.bodySmall.copyWith(fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(onPressed: onKeep, child: const Text('Garder')),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                onPressed: onRecalculate,
+                child: const Text('Recalculer'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

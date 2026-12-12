@@ -127,7 +127,7 @@ class OtpVerificationPage extends ConsumerWidget {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(ok
-                                ? 'Un nouveau code vous a été envoyé sur WhatsApp.'
+                                ? 'Un nouveau code vous a été envoyé.'
                                 : (err ?? 'Envoi impossible.')),
                           ),
                         );

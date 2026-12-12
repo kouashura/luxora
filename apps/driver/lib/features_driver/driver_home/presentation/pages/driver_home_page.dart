@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:luxora_driver/features_driver/wallet/presentation/widgets/low_balance_banner.dart';
+import '../../../driver_profile/presentation/widgets/profile_incomplete_banner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
@@ -11,6 +13,7 @@ import '../providers/driver_stats_provider.dart';
 import '../providers/driver_status_provider.dart';
 import '../../../ride_requests/presentation/providers/ride_requests_provider.dart';
 import '../../../ride_requests/presentation/widgets/incoming_ride_card.dart';
+import '../../../../core/services/ride_alert_service.dart';
 import '../widgets/driver_map.dart';
 import '../widgets/driver_status_toggle.dart';
 
@@ -21,6 +24,21 @@ class DriverHomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(driverStatusProvider);
     final statsAsync = ref.watch(driverStatsProvider);
+
+    // Sonnerie à chaque nouvelle demande (chauffeur en ligne)
+    ref.listen(pendingRideRequestsProvider, (prev, next) {
+      final alert = ref.read(rideAlertServiceProvider);
+      final ids =
+          (next.valueOrNull ?? const []).map((r) => r.bookingId).toSet();
+      final before =
+          (prev?.valueOrNull ?? const []).map((r) => r.bookingId).toSet();
+
+      if (ids.isEmpty || !ref.read(driverStatusProvider).isOnline) {
+        alert.stop();
+      } else if (ids.difference(before).isNotEmpty) {
+        alert.start();
+      }
+    });
 
     return LuxoraScaffold(
       scrollable: false,
@@ -91,6 +109,7 @@ class DriverHomePage extends ConsumerWidget {
               const SizedBox(height: 16),
 
               // Demandes entrantes
+              const ProfileIncompleteBanner(),
               const _IncomingRidesSection(),
 
               const SizedBox(height: 16),
@@ -217,12 +236,20 @@ class _IncomingRidesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final requestsAsync = ref.watch(pendingRideRequestsProvider);
     final actionState = ref.watch(rideActionProvider);
+    ref.listen(rideActionProvider, (prev, next) {
+      final msg = next.error;
+      if (msg != null && msg != prev?.error) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
+    });
 
     return requestsAsync.when(
       loading: () => const SizedBox.shrink(),
       error: (_, __) => const SizedBox.shrink(),
       data: (requests) {
-        if (requests.isEmpty) return const SizedBox.shrink();
+        if (requests.isEmpty) return const LowBalanceBanner();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

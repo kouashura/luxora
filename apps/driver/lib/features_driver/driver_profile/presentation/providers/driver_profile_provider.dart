@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/firebase/providers/current_user_provider.dart';
+import '../../../driver_auth/presentation/providers/driver_auth_provider.dart';
 import '../../../../core/services/providers/driver_location_providers.dart';
 import '../../data/repositories/driver_profile_repository.dart';
 import '../../domain/entities/driver_profile.dart';
@@ -42,6 +43,8 @@ class ProfileActionNotifier extends StateNotifier<ProfileActionState> {
     String? email,
     String? vehicleModel,
     String? vehiclePlate,
+    String? vehicleBrand,
+    String? vehicleColor,
     List<String>? languages,
   }) async {
     final uid = _ref.read(firebaseUidProvider);
@@ -57,6 +60,8 @@ class ProfileActionNotifier extends StateNotifier<ProfileActionState> {
             email: email,
             vehicleModel: vehicleModel,
             vehiclePlate: vehiclePlate,
+            vehicleBrand: vehicleBrand,
+            vehicleColor: vehicleColor,
             languages: languages,
           );
       state = const ProfileActionState();
@@ -74,6 +79,7 @@ class ProfileActionNotifier extends StateNotifier<ProfileActionState> {
     state = const ProfileActionState(isLoading: true);
     try {
       await _ref.read(driverProfileRepositoryProvider).setOffline(uid);
+      await _ref.read(driverSignupProvider.notifier).signOut();
       state = const ProfileActionState();
       return true;
     } catch (e) {

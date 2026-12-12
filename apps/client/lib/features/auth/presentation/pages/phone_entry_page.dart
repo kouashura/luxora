@@ -21,7 +21,7 @@ class PhoneEntryPage extends ConsumerStatefulWidget {
 }
 
 class _PhoneEntryPageState extends ConsumerState<PhoneEntryPage> {
-  final _controller = TextEditingController(text: '+225');
+  final _controller = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -86,18 +86,17 @@ class _PhoneEntryPageState extends ConsumerState<PhoneEntryPage> {
               const SizedBox(height: LuxoraSpacing.xl),
               LuxoraTextField(
                 controller: _controller,
-                label: l10n.loginPhoneLabel,
-                hint: l10n.loginPhoneHint,
-                prefixIcon: Icons.phone_outlined,
-                keyboardType: TextInputType.phone,
+                label: 'Adresse e-mail',
+                hint: 'vous@exemple.com',
+                prefixIcon: Icons.mail_outline_rounded,
+                keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _sendOtp(),
                 validator: (value) {
                   final v = value?.trim() ?? '';
-                  if (v.isEmpty) return 'Numéro requis';
-                  if (v.length < 8) return 'Numéro trop court';
-                  if (!v.startsWith('+')) {
-                    return 'Format international requis (+225…)';
+                  if (v.isEmpty) return 'Adresse e-mail requise';
+                  if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(v)) {
+                    return 'Adresse e-mail invalide';
                   }
                   return null;
                 },

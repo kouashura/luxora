@@ -14,6 +14,8 @@ class DriverProfile extends Equatable {
     this.yearsOfService = 0,
     this.vehicleModel,
     this.vehiclePlate,
+    this.vehicleBrand,
+    this.vehicleColor,
     this.vehiclePhotoUrl,
     this.isOnline = false,
     this.kycStatus = 'pending',
@@ -33,6 +35,8 @@ class DriverProfile extends Equatable {
   final int yearsOfService;
   final String? vehicleModel;
   final String? vehiclePlate;
+  final String? vehicleBrand;
+  final String? vehicleColor;
   final String? vehiclePhotoUrl;
   final bool isOnline;
   final String kycStatus;

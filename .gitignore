@@ -25,3 +25,16 @@ Thumbs.db
 *.bak
 *.bak[0-9]
 *.repo-backup
+
+# sauvegardes locales et secrets
+*.bak*
+*.DISABLED
+key.properties
+*.jks
+*.keystore
+env.json
+dart_defines.json
+.env
+.env.*
+*service-account*.json
+*serviceAccount*.json

@@ -1,3 +1,4 @@
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'dart:async';
 import 'dart:developer' as dev;
@@ -26,6 +27,7 @@ final String _supabaseAnonKey = dotenv.env['SUPABASE_ANON_KEY'] ?? '';
 
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+  WakelockPlus.enable();
   MapboxOptions.setAccessToken(const String.fromEnvironment('MAPBOX_TOKEN'));
 
   // ─── Chargement .env ────────────────────────────────

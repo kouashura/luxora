@@ -15,6 +15,8 @@ class BookingTrackingState extends Equatable {
     this.driverPhone,
     this.driverVehicle,
     this.driverPlate,
+    this.driverBrand,
+    this.driverColor,
     this.pausedAt,
     this.pauseSeconds = 0,
     this.driverRating,
@@ -36,6 +38,21 @@ class BookingTrackingState extends Equatable {
   final String? driverPhone;
   final String? driverVehicle;
   final String? driverPlate;
+  final String? driverBrand;
+  final String? driverColor;
+
+  /// « Marque Modèle · Couleur » pour l'affichage (null si rien n'est connu).
+  String? get vehicleLabel {
+    final model = (driverVehicle ?? '').trim();
+    final brand = (driverBrand ?? '').trim();
+    final color = (driverColor ?? '').trim();
+    final name = brand.isNotEmpty &&
+            !model.toLowerCase().contains(brand.toLowerCase())
+        ? '$brand $model'.trim()
+        : model;
+    final parts = [name, color].where((e) => e.isNotEmpty).toList();
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
   final DateTime? pausedAt;
   final int pauseSeconds;
   final double? driverRating;
@@ -128,6 +145,8 @@ BookingTrackingState? _mapBookingSnap(
     driverPhone: data['driverPhone'] as String?,
     driverVehicle: data['driverVehicle'] as String?,
     driverPlate: data['driverPlate'] as String?,
+    driverBrand: data['driverBrand'] as String?,
+    driverColor: data['driverColor'] as String?,
     pausedAt: (data['pausedAt'] as Timestamp?)?.toDate(),
     pauseSeconds: (data['pauseSeconds'] as num?)?.toInt() ?? 0,
     driverRating: (data['driverRating'] as num?)?.toDouble(),
