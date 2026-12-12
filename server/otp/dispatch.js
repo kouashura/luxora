@@ -57,7 +57,7 @@ function candidates(b, st, R, excl, now) {
     if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) continue;
     const loc = pt(d.location);
     if (!loc) continue;
-    const age = now - ms(d.locationUpdatedAt);
+    const age = now - Math.max(ms(d.locationUpdatedAt), ms(d.onlineAt));
     const idle = now - Math.max(ms(d.stats && d.stats.lastAcceptedAt), ms(d.onlineAt));
     const a = st.activeBy.get(uid);
     if (!a) {
@@ -109,7 +109,8 @@ function explainOnce(id, b, st, now) {
     if (!loc) why.push("pas de position");
     else {
       if (p) why.push("distance " + hav(loc, p).toFixed(1) + " km");
-      why.push("position vieille de " + Math.round((now - ms(d.locationUpdatedAt)) / 60000) + " min");
+      const mins = Math.round((now - Math.max(ms(d.locationUpdatedAt), ms(d.onlineAt))) / 60000);
+      why.push(mins > 15 ? "POSITION TROP ANCIENNE (" + mins + " min)" : "position " + mins + " min");
     }
     if (st.activeBy.has(doc.id)) why.push("en course");
     console.log("  -", doc.id.slice(0, 6), why.join(", ") || "éligible ?");
