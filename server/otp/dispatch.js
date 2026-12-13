@@ -179,6 +179,39 @@ export function mountDispatch(app, { admin, db }) {
     }
   }
 
+  // Complète la course avec le nom du client et une vraie adresse de départ.
+  async function clientInfo(b) {
+    const extra = {};
+    try {
+      if (!b.clientName && b.clientId) {
+        const u = (await db.collection("users").doc(b.clientId).get()).data() || {};
+        let name = String(u.fullName || u.displayName || u.name ||
+          `${u.firstName || ""} ${u.lastName || ""}`).trim();
+        if (!name) {
+          const rec = await admin.auth().getUser(b.clientId).catch(() => null);
+          name = String((rec && rec.displayName) || "").trim();
+        }
+        if (name) extra.clientName = name;
+      }
+    } catch (e) { console.error("dispatch clientInfo nom", e.message); }
+    try {
+      const p = pickupOf(b);
+      const vague = !b.pickupAddress &&
+        (!b.pickup || /^position actuelle$/i.test(String(b.pickup).trim()));
+      const token = process.env.MAPBOX_TOKEN || "";
+      if (vague && p && token) {
+        const url = "https://api.mapbox.com/geocoding/v5/mapbox.places/" +
+          `${p.lng},${p.lat}.json?language=fr&limit=1&access_token=${token}`;
+        const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
+        if (r.ok) {
+          const f = ((await r.json()).features || [])[0];
+          if (f && f.place_name) extra.pickupAddress = String(f.place_name);
+        }
+      }
+    } catch (e) { console.error("dispatch clientInfo adresse", e.message); }
+    return extra;
+  }
+
   async function advance(id) {
     if (!ready.a || !ready.q || locks.has(id)) return;
     locks.add(id);
@@ -188,7 +221,7 @@ export function mountDispatch(app, { admin, db }) {
       if (!b || b.status !== "pending" || !needs(b)) return;
       const now = Date.now();
       if (!b.dispatchStartedAt) {
-        await commit(ref, b, { dispatchStartedAt: TS.now(), dispatchPhase: "searching", offered: [], tried: [] });
+        await commit(ref, b, { dispatchStartedAt: TS.now(), dispatchPhase: "searching", offered: [], tried: [], ...(await clientInfo(b)) });
         return;
       }
       const age = now - ms(b.dispatchStartedAt);
