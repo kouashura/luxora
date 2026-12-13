@@ -28,20 +28,45 @@ export default function mountAgentKyc(app, { admin, db }) {
     } catch (_) { res.status(401).json({ error: "Session expirée." }); }
   };
 
-  let bucketCache = null;
-  async function getBucket() {
-    if (bucketCache) return bucketCache;
-    const names = [process.env.FIREBASE_STORAGE_BUCKET,
-      "luxora-2d672.firebasestorage.app", "luxora-2d672.appspot.com"].filter(Boolean);
-    for (const n of names) {
-      try {
-        const b = admin.storage().bucket(n);
-        await b.getFiles({ maxResults: 1 });
-        bucketCache = b;
-        return b;
-      } catch (e) { console.error("agent/kyc bucket", n, "->", e.message); }
+  const SB_URL = (process.env.SUPABASE_URL || "https://iryohmzcgibgbeacmznq.supabase.co").replace(/\/+$/, "");
+  const SB_HOST = new URL(SB_URL).hostname;
+  const SB_KEY = process.env.SUPABASE_SERVICE_KEY || "";
+  const SB_BUCKET = process.env.KYC_BUCKET || "kyc";
+  const TYPE_RE = /^[A-Za-z0-9_]{2,40}$/;
+  const okHost = (u) => {
+    try { const x = new URL(u); return x.protocol === "https:" && x.hostname === SB_HOST; }
+    catch (_) { return false; }
+  };
+  const sbHeaders = () => ({ Authorization: "Bearer " + SB_KEY, apikey: SB_KEY, "Content-Type": "application/json" });
+
+  // Adresse téléchargeable : lien frais via la clé serveur si disponible, sinon lien enregistré par l'app.
+  async function docUrl(d) {
+    if (SB_KEY && d.storagePath) {
+      const base = String(d.storagePath);
+      const folder = base.split("/")[0];
+      if (/^[A-Za-z0-9-]{10,64}$/.test(folder)) {
+        const lr = await fetch(`${SB_URL}/storage/v1/object/list/${SB_BUCKET}`, {
+          method: "POST", headers: sbHeaders(), body: JSON.stringify({ prefix: folder, limit: 50 }),
+        });
+        if (lr.ok) {
+          const items = await lr.json();
+          const stem = base.split("/").pop();
+          const hit = (items || []).find((o) => o.name === stem || String(o.name).startsWith(stem + "."));
+          if (hit) {
+            const sr = await fetch(`${SB_URL}/storage/v1/object/sign/${SB_BUCKET}/${folder}/${encodeURIComponent(hit.name)}`, {
+              method: "POST", headers: sbHeaders(), body: JSON.stringify({ expiresIn: 120 }),
+            });
+            if (sr.ok) {
+              const j = await sr.json();
+              const rel = j.signedURL || j.signedUrl;
+              if (rel) return rel.startsWith("http") ? rel : SB_URL + "/storage/v1" + (rel.startsWith("/") ? rel : "/" + rel);
+            }
+          }
+        }
+      }
     }
-    throw fail(500, "Stockage des documents introuvable.");
+    if (d.signedUrl && okHost(String(d.signedUrl))) return String(d.signedUrl);
+    return null;
   }
 
   const card = (id, d) => {
@@ -76,24 +101,32 @@ export default function mountAgentKyc(app, { admin, db }) {
 
   app.get("/agent/kyc/docs", auth, wrap(async (req, res) => {
     const id = checkId(req.query.id);
-    const [files] = await (await getBucket()).getFiles({ prefix: `kyc/${id}/` });
-    res.json({
-      files: files.filter((f) => !f.name.endsWith("/"))
-        .map((f) => ({ name: f.name, label: labelOf(f.name) })),
-    });
+    const s = await db.collection("drivers").doc(id).collection("documents").limit(10).get();
+    res.json({ files: s.docs.map((x) => ({ name: x.id, label: labelOf(x.id) })) });
   }));
 
   app.get("/agent/kyc/file", auth, wrap(async (req, res) => {
     const id = checkId(req.query.id);
-    const name = String(req.query.name || "");
-    if (!name.startsWith(`kyc/${id}/`) || name.includes("..")) throw fail(400, "Document invalide.");
-    const f = (await getBucket()).file(name);
-    const [ok] = await f.exists();
-    if (!ok) throw fail(404, "Document introuvable.");
-    const [meta] = await f.getMetadata();
-    const ct = /^image\//.test(meta.contentType || "") ? meta.contentType : "application/octet-stream";
-    res.set({ "Content-Type": ct, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
-    f.createReadStream().on("error", () => res.end()).pipe(res);
+    const type = String(req.query.name || "");
+    if (!TYPE_RE.test(type)) throw fail(400, "Document invalide.");
+    const snap = await db.collection("drivers").doc(id).collection("documents").doc(type).get();
+    if (!snap.exists) throw fail(404, "Document introuvable.");
+    const url = await docUrl(snap.data());
+    if (!url) throw fail(502, "Lien du document indisponible. Demandez au chauffeur de le renvoyer.");
+    const r = await fetch(url);
+    if (!r.ok) {
+      console.error("agent/kyc fichier:", r.status);
+      throw fail(502, r.status === 400 || r.status === 403
+        ? "Lien expiré : l'accès serveur au stockage doit être configuré."
+        : "Document indisponible.");
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 15 * 1024 * 1024) throw fail(413, "Document trop volumineux.");
+    const ct = r.headers.get("content-type") || "";
+    res.set({
+      "Content-Type": /^image\//.test(ct) ? ct : "application/octet-stream",
+      "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+    }).send(buf);
   }));
 
   app.post("/agent/kyc/approve", auth, wrap(async (req, res) => {
@@ -108,9 +141,8 @@ export default function mountAgentKyc(app, { admin, db }) {
     if (d.kycStatus !== "pendingReview") throw fail(409, "Ce dossier n'est pas en attente.");
     if (String(d.phoneNumber || "").length < 10 || String(d.vehiclePlate || "").length < 4)
       throw fail(409, "Dossier incomplet : téléphone ou plaque manquant.");
-    const [files] = await (await getBucket()).getFiles({ prefix: `kyc/${id}/`, maxResults: 5 });
-    if (!files.some((f) => !f.name.endsWith("/")))
-      throw fail(409, "Aucun document envoyé par ce chauffeur.");
+    const docs = await ref.collection("documents").limit(1).get();
+    if (docs.empty) throw fail(409, "Aucun document envoyé par ce chauffeur.");
     await ref.update({
       kycStatus: "approved", vehicleClass,
       kycReviewedAt: FV.serverTimestamp(), kycReviewedBy: req.agent.uid,
