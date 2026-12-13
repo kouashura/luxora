@@ -1,0 +1,61 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>LUXORA · Suivi de course</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:16px system-ui,sans-serif;background:#0d0d0f;color:#eee;display:flex;flex-direction:column}
+header{padding:14px 18px;border-bottom:1px solid #222}
+h1{margin:0;font-size:14px;letter-spacing:.14em;color:#d8c08a}
+#status{font-size:20px;font-weight:600;margin-top:6px}
+#sub{color:#888;font-size:13px;margin-top:2px}
+#map{flex:1;min-height:300px}
+.card{padding:12px 18px;border-top:1px solid #222;background:#151518}
+.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0}
+.muted{color:#888}
+.car{width:34px;height:34px;border-radius:50%;background:#0d0d0f;border:3px solid #d8c08a;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 0 14px rgba(216,192,138,.6)}
+</style></head><body>
+<header><h1>LUXORA · SUIVI DE COURSE</h1><div id="status">Chargement…</div><div id="sub"></div></header>
+<div id="map"></div>
+<div class="card" id="info"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const token=location.pathname.split("/")[2];
+const $=s=>document.querySelector(s);
+const map=L.map("map").setView([5.36,-4.0083],12);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+let car=null,dest=null,pick=null,fitted=false,moved=false,timer=null;
+map.on("dragstart",()=>{moved=true});
+function pin(p,c){return L.circleMarker([p.lat,p.lng],{radius:8,color:"#0d0d0f",weight:3,fillColor:c,fillOpacity:1})}
+function row(a,b){const r=document.createElement("div");r.className="row";
+  const x=document.createElement("span");x.className="muted";x.textContent=a;
+  const y=document.createElement("b");y.textContent=b;r.append(x,y);return r}
+function stop(m){clearInterval(timer);$("#status").textContent=m}
+async function tick(){
+  try{
+    const r=await fetch("/t/"+encodeURIComponent(token)+"/data",{cache:"no-store"});
+    const d=await r.json();
+    if(!r.ok){stop(d.error||"Lien indisponible.");return}
+    $("#status").textContent=d.label;
+    $("#sub").textContent=d.destination?("Destination : "+d.destination):"";
+    const info=$("#info");info.replaceChildren();
+    if(d.driver)info.append(row("Chauffeur",d.driver.firstName||"—"),row("Véhicule",d.driver.vehicle||"—"),row("Plaque",d.driver.plate||"—"));
+    if(d.driverAt)info.append(row("Position mise à jour",new Date(d.driverAt).toLocaleTimeString("fr-FR")));
+    if(d.destPoint&&!dest)dest=pin(d.destPoint,"#d8c08a").addTo(map);
+    if(d.pickupPoint&&!pick)pick=pin(d.pickupPoint,"#ffffff").addTo(map);
+    if(d.driverPoint){
+      const ll=[d.driverPoint.lat,d.driverPoint.lng];
+      if(!car)car=L.marker(ll,{icon:L.divIcon({className:"",html:'<div class="car">🚗</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
+      else car.setLatLng(ll);
+      if(!moved){
+        if(!fitted){const pts=[ll];if(d.destPoint)pts.push([d.destPoint.lat,d.destPoint.lng]);
+          map.fitBounds(pts,{padding:[50,50],maxZoom:16});fitted=true}
+        else map.panTo(ll,{animate:true})}
+    }
+    if(d.ended)clearInterval(timer);
+  }catch(e){}
+}
+tick();timer=setInterval(tick,6000);
+</script></body></html>

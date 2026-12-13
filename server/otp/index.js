@@ -8,6 +8,7 @@ import mountAgentKyc from "./agentkyc.js";
 import mountWavePages from "./wavepages.js";
 import mountRides from "./rides.js";
 import mountDispatch from "./dispatch.js";
+import mountShare from "./share.js";
 
 const {
   FIREBASE_SERVICE_ACCOUNT, OTP_SECRET,
@@ -241,6 +242,7 @@ mountAgent(app, { admin, db });
 mountAgentKyc(app, { admin, db });
 mountWavePages(app);
 mountDispatch(app, { admin, db });
+mountShare(app, { admin, db });
 mountRides(app, { admin, db });
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));
