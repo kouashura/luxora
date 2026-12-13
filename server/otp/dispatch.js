@@ -8,7 +8,7 @@ const BROADCAST_AFTER_MS = 90000;
 const GIVEUP_MS = 600000;
 const QUEUE_MAX_MS = 25 * 60000;
 const R1 = 3, R2 = 8, R3 = 15;
-const FRESH_FREE = 15 * 60000, FRESH_BUSY = 120000;
+const FRESH_FREE = Number(process.env.FRESH_FREE_MIN || 15) * 60000, FRESH_BUSY = 120000;
 const KMH = 25, DETOUR = 1.3;
 const CHAIN_NEAR_KM = 1.5, CHAIN_PICKUP_KM = 2.5, CHAIN_SLACK_MIN = 2;
 const CHAIN_FAR_KM = 6;
@@ -80,6 +80,7 @@ function candidates(b, st, R, excl, now) {
     const d = doc.data(), uid = doc.id;
     if (excl.has(uid) || st.queuedBy.has(uid)) continue;
     if (d.kycStatus !== "approved") continue;
+    if (d.status === "offDuty") continue;
     if (String(d.phoneNumber || "").length < 10 || String(d.vehiclePlate || "").length < 4) continue;
     if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) continue;
     if (!vehicleOk(b, d, uid)) continue;
