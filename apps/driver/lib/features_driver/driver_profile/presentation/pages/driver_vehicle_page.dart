@@ -29,8 +29,67 @@ class _DriverVehiclePageState
   final _yearController = TextEditingController();
   final _colorController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _nameController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _initialized = false;
+  String? _category;
+  bool _categoryMissing = false;
+  bool _locked = false;
+  String? _validatedCategory;
+
+  /// Le choix du chauffeur n'est qu'une demande : Luxora valide la catégorie
+  /// d'après la photo du véhicule et la carte grise.
+  static const _categories = <String, String>{
+    'berline': 'Berline',
+    'suv': 'SUV',
+    'van': 'Van',
+    'limousine': 'Limousine',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCategory();
+  }
+
+  Future<void> _loadCategory() async {
+    final uid = ref.read(firebaseUidProvider);
+    if (uid == null) return;
+    try {
+      final snap = await ref
+          .read(firebaseFirestoreDriverProvider)
+          .collection('drivers')
+          .doc(uid)
+          .get();
+      final d = snap.data() ?? {};
+      if (!mounted) return;
+      setState(() {
+        _category = d['vehicleCategoryRequested'] as String?;
+        _locked = d['kycStatus'] == 'approved';
+        _validatedCategory = d['vehicleStatus'] == 'approved'
+            ? d['vehicleCategory'] as String?
+            : null;
+      });
+    } catch (_) {}
+  }
+
+  Future<bool> _saveCategory() async {
+    final uid = ref.read(firebaseUidProvider);
+    if (uid == null || _category == null) return false;
+    try {
+      await ref
+          .read(firebaseFirestoreDriverProvider)
+          .collection('drivers')
+          .doc(uid)
+          .set({
+        'vehicleCategoryRequested': _category,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   void dispose() {
@@ -40,7 +99,24 @@ class _DriverVehiclePageState
     _yearController.dispose();
     _colorController.dispose();
     _phoneController.dispose();
+    _nameController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadName() async {
+    final uid = ref.read(firebaseUidProvider);
+    if (uid == null) return;
+    try {
+      final snap = await ref
+          .read(firebaseFirestoreDriverProvider)
+          .collection('drivers')
+          .doc(uid)
+          .get();
+      final n = (snap.data()?['fullName'] ?? '').toString();
+      if (mounted && n.isNotEmpty && _nameController.text.isEmpty) {
+        _nameController.text = n;
+      }
+    } catch (_) {}
   }
 
   String _phoneDigits(String v) {
@@ -64,6 +140,7 @@ class _DriverVehiclePageState
           .doc(uid)
           .set({
         'phoneNumber': _normPhone(_phoneController.text),
+        'fullName': _nameController.text.trim(),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       return true;
@@ -73,14 +150,22 @@ class _DriverVehiclePageState
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final needCategory = !_locked && _category == null;
+    setState(() => _categoryMissing = needCategory);
+    if (!(_formKey.currentState?.validate() ?? false) || needCategory) return;
 
-    var ok = await ref.read(profileActionProvider.notifier).update(
-          vehicleModel: _modelController.text.trim(),
-          vehiclePlate: _normPlate(_plateController.text),
-          vehicleBrand: _brandController.text.trim(),
-          vehicleColor: _colorController.text.trim(),
-        );
+    var ok = true;
+    // Après validation par Luxora, le véhicule est verrouillé : seul le
+    // téléphone peut encore être modifié.
+    if (!_locked) {
+      ok = await ref.read(profileActionProvider.notifier).update(
+            vehicleModel: _modelController.text.trim(),
+            vehiclePlate: _normPlate(_plateController.text),
+            vehicleBrand: _brandController.text.trim(),
+            vehicleColor: _colorController.text.trim(),
+          );
+      if (ok) ok = await _saveCategory();
+    }
     if (ok) ok = await _savePhone();
 
     if (!mounted) return;
@@ -106,6 +191,7 @@ class _DriverVehiclePageState
         _brandController.text = profile.vehicleBrand ?? '';
         _colorController.text = profile.vehicleColor ?? '';
         _phoneController.text = profile.phoneNumber;
+        _loadName();
         _initialized = true;
       }
     });
@@ -175,6 +261,15 @@ class _DriverVehiclePageState
               const SizedBox(height: LuxoraSpacing.xl),
 
               LuxoraTextField(
+                controller: _nameController,
+                label: 'Nom complet',
+                hint: 'Kouassi Shura',
+                prefixIcon: Icons.person_outline_rounded,
+                validator: (v) =>
+                    (v ?? '').trim().length < 3 ? 'Nom requis' : null,
+              ),
+              const SizedBox(height: LuxoraSpacing.lg),
+              LuxoraTextField(
                 controller: _phoneController,
                 label: 'Téléphone',
                 hint: '07 00 00 00 00',
@@ -233,6 +328,48 @@ class _DriverVehiclePageState
                 prefixIcon: Icons.palette_outlined,
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'Couleur requise' : null,
+              ),
+              const SizedBox(height: LuxoraSpacing.lg),
+              Text('Catégorie du véhicule',
+                  style: LuxoraTextStyles.bodyMedium),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final e in _categories.entries)
+                    ChoiceChip(
+                      label: Text(e.value),
+                      selected: _category == e.key,
+                      onSelected: _locked
+                          ? null
+                          : (_) => setState(() {
+                                _category = e.key;
+                                _categoryMissing = false;
+                              }),
+                    ),
+                ],
+              ),
+              if (_categoryMissing)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Choisissez une catégorie',
+                    style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                  ),
+                ),
+              const SizedBox(height: 6),
+              Text(
+                _locked
+                    ? (_validatedCategory != null
+                        ? 'Catégorie validée par Luxora : '
+                            '${_categories[_validatedCategory] ?? _validatedCategory}. '
+                            'Pour changer de véhicule, contactez le support.'
+                        : 'Véhicule verrouillé après validation. '
+                            'Pour le modifier, contactez le support.')
+                    : 'Luxora vérifiera votre catégorie avec la photo du '
+                        'véhicule et la carte grise.',
+                style: LuxoraTextStyles.bodyMedium.copyWith(fontSize: 12),
               ),
 
               const SizedBox(height: LuxoraSpacing.xl),

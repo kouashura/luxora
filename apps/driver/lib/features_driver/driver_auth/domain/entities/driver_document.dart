@@ -12,7 +12,10 @@ enum DriverDocumentType {
   final String label;
 
   bool get isRequired =>
-      this == license || this == registration || this == insurance;
+      this == license ||
+      this == registration ||
+      this == insurance ||
+      this == vehiclePhoto;
 }
 
 /// Statut global du dossier KYC chauffeur.

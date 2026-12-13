@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../../app/router/route_names.dart';
@@ -7,12 +8,13 @@ import '../../../../../design_system/components/buttons/luxora_primary_button.da
 import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../../design_system/layouts/luxora_scaffold.dart';
+import '../providers/driver_auth_provider.dart';
 
-class DriverPendingPage extends StatelessWidget {
+class DriverPendingPage extends ConsumerWidget {
   const DriverPendingPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return LuxoraScaffold(
       scrollable: false,
       applyPadding: false,
@@ -74,6 +76,16 @@ class DriverPendingPage extends StatelessWidget {
               LuxoraGhostButton(
                 label: 'Modifier ma candidature',
                 onPressed: () => context.go(RouteNames.driverKyc),
+              ),
+
+              const SizedBox(height: 4),
+
+              LuxoraGhostButton(
+                label: 'Se déconnecter',
+                onPressed: () async {
+                  await ref.read(driverSignupProvider.notifier).signOut();
+                  if (context.mounted) context.go(RouteNames.welcome);
+                },
               ),
 
               const SizedBox(height: 32),

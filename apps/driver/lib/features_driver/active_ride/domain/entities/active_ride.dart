@@ -33,6 +33,7 @@ class ActiveRide extends Equatable {
     this.pickupLatLng,
     this.destinationLatLng,
     this.driverLatLng,
+    this.preferences = const [],
   });
 
   final String bookingId;
@@ -62,6 +63,7 @@ class ActiveRide extends Equatable {
   final LatLng? pickupLatLng;
   final LatLng? destinationLatLng;
   final LatLng? driverLatLng;
+  final List<String> preferences;
 
   ActiveRide withDestination(LatLng d) => ActiveRide(
         bookingId: bookingId,
@@ -82,6 +84,7 @@ class ActiveRide extends Equatable {
         pickupLatLng: pickupLatLng,
         destinationLatLng: d,
         driverLatLng: driverLatLng,
+        preferences: preferences,
       );
 
   @override

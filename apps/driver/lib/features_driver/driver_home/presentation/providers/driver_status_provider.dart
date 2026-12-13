@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -41,11 +44,74 @@ class DriverStatusState {
 }
 
 class DriverStatusNotifier extends StateNotifier<DriverStatusState> {
-  DriverStatusNotifier(this._ref) : super(const DriverStatusState());
+  DriverStatusNotifier(this._ref) : super(const DriverStatusState()) {
+    _restore();
+  }
 
   final Ref _ref;
 
+  Timer? _heartbeat;
+
   String? get _uid => _ref.read(firebaseUidProvider);
+
+  /// Tant que le chauffeur est en ligne, la position est rafraîchie même à
+  /// l'arrêt : sinon le serveur le croit absent après quelques minutes.
+  /// Au démarrage, l'écran doit refléter l'état réel de la fiche : si elle
+  /// dit « en ligne », on reprend le suivi de position, sinon le serveur
+  /// continuerait d'envoyer des offres à un écran affiché hors ligne.
+  Future<void> _restore() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      final db = _ref.read(firebaseFirestoreDriverProvider);
+      final snap = await db.collection('drivers').doc(uid).get();
+      if (!mounted || snap.data()?['isOnline'] != true) return;
+      final loc = _ref.read(driverLocationServiceProvider);
+      if (!await loc.ensurePermission()) {
+        await db.collection('drivers').doc(uid).set(
+          {'status': 'offDuty', 'isOnline': false},
+          SetOptions(merge: true),
+        );
+        return;
+      }
+      if (!mounted) return;
+      loc.startTracking(uid);
+      _startHeartbeat(uid);
+      state = state.copyWith(status: DriverOnlineStatus.online);
+    } catch (_) {}
+  }
+
+  void _startHeartbeat(String uid) {
+    _heartbeat?.cancel();
+    Future<void> beat() async {
+      try {
+        final pos = await _ref
+            .read(driverLocationServiceProvider)
+            .getCurrentPosition()
+            .timeout(const Duration(seconds: 8));
+        if (pos == null) return;
+        await _ref
+            .read(firebaseFirestoreDriverProvider)
+            .collection('drivers')
+            .doc(uid)
+            .set(
+          {
+            'location': GeoPoint(pos.latitude, pos.longitude),
+            'locationUpdatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+      } catch (_) {}
+    }
+
+    _heartbeat = Timer.periodic(const Duration(seconds: 45), (_) => beat());
+  }
+
+  @override
+  void dispose() {
+    _heartbeat?.cancel();
+    super.dispose();
+  }
 
   Future<void> toggle() async {
     if (state.isOnline) {
@@ -105,6 +171,7 @@ class DriverStatusNotifier extends StateNotifier<DriverStatusState> {
       );
 
       locationService.startTracking(uid);
+      _startHeartbeat(uid);
 
       state = state.copyWith(
         isLoading: false,
@@ -125,6 +192,7 @@ class DriverStatusNotifier extends StateNotifier<DriverStatusState> {
 
     try {
       _ref.read(driverLocationServiceProvider).stopTracking();
+      _heartbeat?.cancel();
 
       await _ref
           .read(firebaseFirestoreDriverProvider)

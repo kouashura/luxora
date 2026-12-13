@@ -159,7 +159,7 @@ class DriverProfilePage extends ConsumerWidget {
                     onTap: () async {
                       final confirmed = await showDialog<bool>(
                         context: context,
-                        builder: (_) => AlertDialog(
+                        builder: (dialogContext) => AlertDialog(
                           backgroundColor: LuxoraColors.graphite,
                           title: const Text('Se déconnecter ?'),
                           content: const Text(
@@ -168,12 +168,12 @@ class DriverProfilePage extends ConsumerWidget {
                           actions: [
                             TextButton(
                               onPressed: () =>
-                                  Navigator.pop(context, false),
+                                  Navigator.pop(dialogContext, false),
                               child: const Text('Annuler'),
                             ),
                             TextButton(
                               onPressed: () =>
-                                  Navigator.pop(context, true),
+                                  Navigator.pop(dialogContext, true),
                               child: const Text('Se déconnecter'),
                             ),
                           ],
@@ -181,11 +181,18 @@ class DriverProfilePage extends ConsumerWidget {
                       );
 
                       if (confirmed == true) {
-                        await ref
+                        final ok = await ref
                             .read(profileActionProvider.notifier)
                             .signOut();
-                        if (context.mounted) {
+                        if (!context.mounted) return;
+                        if (ok) {
                           context.go('/welcome');
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Déconnexion impossible. Réessayez.'),
+                            ),
+                          );
                         }
                       }
                     },

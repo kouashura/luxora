@@ -80,7 +80,7 @@ class RideCompletedPage extends ConsumerWidget {
               (estimatedPrice + waitingCost);
 
           final commissionRate =
-              (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
+              (data['commissionRate'] as num?)?.toDouble() ?? 0.15;
           final commission = finalPrice * commissionRate;
           final net = finalPrice - commission;
 

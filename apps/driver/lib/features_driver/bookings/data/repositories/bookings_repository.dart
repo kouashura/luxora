@@ -96,7 +96,7 @@ class BookingsRepository {
     final data = doc.data() as Map<String, dynamic>;
     final gross = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
     final commissionRate =
-        (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
+        (data['commissionRate'] as num?)?.toDouble() ?? 0.15;
 
     return DriverBooking(
       id: doc.id,

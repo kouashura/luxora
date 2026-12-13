@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -58,6 +59,9 @@ class NavState {
     this.arrived = false,
     this.snapped,
     this.snapIndex = 0,
+    this.offRoute = false,
+    this.nearEnd = false,
+    this.straightMeters = 0,
   });
 
   final RouteResult? route;
@@ -74,11 +78,36 @@ class NavState {
   final LatLng? snapped;
   final int snapIndex;
 
+  /// Le chauffeur s'est écarté du tracé (confirmé sur 2 positions).
+  final bool offRoute;
+
+  /// À moins de 100 m de la destination (distance directe).
+  final bool nearEnd;
+  final double straightMeters;
+
   /// Vrai seulement tant qu'AUCUN tracé n'a été calculé.
   bool get loading => route == null && !failed;
   String get distanceText => _fmtDist(remainingMeters);
   String get durationText => _fmtDur(remainingSeconds);
   String get nextStepText => _fmtDist(nextStepMeters);
+  String get straightText => _fmtDist(straightMeters);
+
+  NavState copyWith({bool? rerouting, bool? failed}) => NavState(
+        route: route,
+        remainingMeters: remainingMeters,
+        remainingSeconds: remainingSeconds,
+        nextStep: nextStep,
+        nextStepMeters: nextStepMeters,
+        bearing: bearing,
+        rerouting: rerouting ?? this.rerouting,
+        failed: failed ?? this.failed,
+        arrived: arrived,
+        snapped: snapped,
+        snapIndex: snapIndex,
+        offRoute: offRoute,
+        nearEnd: nearEnd,
+        straightMeters: straightMeters,
+      );
 }
 
 class _Snap {
@@ -95,6 +124,7 @@ class NavigationNotifier extends StateNotifier<NavState> {
   final LatLng _dest;
   static const _d = Distance();
   static const offRouteMeters = 40.0;
+  static const nearEndMeters = 100.0;
 
   List<double> _cum = const [];
   List<double> _stepCum = const [];
@@ -102,47 +132,76 @@ class NavigationNotifier extends StateNotifier<NavState> {
   int _offCount = 0;
   bool _fetching = false;
   DateTime _lastFetch = DateTime.fromMillisecondsSinceEpoch(0);
+  LatLng? _prev;
+  double? _heading;
 
-  /// À appeler à chaque nouvelle position GPS du chauffeur.
+  /// À appeler à chaque nouvelle position GPS du chauffeur. Ne lève jamais.
   Future<void> update(LatLng pos) async {
+    try {
+      await _update(pos);
+    } catch (e) {
+      debugPrint('NAV update: $e');
+    }
+  }
+
+  Future<void> _update(LatLng pos) async {
+    final pp = _prev;
+    if (pp == null) {
+      _prev = pos;
+    } else if (_d(pp, pos) > 6) {
+      _heading = (_d.bearing(pp, pos) + 360) % 360;
+      _prev = pos;
+    }
+
     final r = state.route;
     if (r == null) {
-      if (DateTime.now().difference(_lastFetch).inSeconds >= 5) {
+      if (!_fetching && DateTime.now().difference(_lastFetch).inSeconds >= 5) {
         await _fetch(pos);
       }
       return;
     }
     final n = r.points.length;
-    var s = _snap(r.points, pos, math.max(0, _last - 5), math.min(n - 2, _last + 100));
-    if (s.dist > 60) s = _snap(r.points, pos, 0, n - 2);
+    if (n < 2 || _cum.length != n || _stepCum.length != r.steps.length) return;
 
-    if (s.dist > offRouteMeters) {
+    var s = _snap(r.points, pos, math.max(0, _last - 5), math.min(n - 2, _last + 100));
+    if (s.dist > 60 || s.dist.isInfinite) s = _snap(r.points, pos, 0, n - 2);
+    if (s.dist.isInfinite || s.index < 0 || s.index > n - 2) return;
+
+    final off = s.dist > offRouteMeters;
+    if (off) {
       _offCount++;
       if (_offCount >= 2 &&
           !_fetching &&
           DateTime.now().difference(_lastFetch).inSeconds >= 8) {
-        _fetch(pos, reroute: true);
+        unawaited(_fetch(pos, reroute: true));
       }
     } else {
       _offCount = 0;
       _last = s.index;
     }
+    final showOff = _offCount >= 2;
 
     final seg = _cum[s.index + 1] - _cum[s.index];
     final cur = _cum[s.index] + s.t * seg;
     final total = _cum.last;
-    final remaining = math.max(0.0, total - cur);
+    final remaining = math.max(0.0, total - cur) + (off ? s.dist : 0.0);
     final seconds = total > 0 ? r.durationSeconds * remaining / total : 0.0;
 
     RouteStep? next;
     var nextM = 0.0;
-    for (var i = 0; i < r.steps.length; i++) {
-      if (_stepCum[i] > cur + 8) {
-        next = r.steps[i];
-        nextM = _stepCum[i] - cur;
-        break;
+    if (!showOff) {
+      for (var i = 0; i < r.steps.length; i++) {
+        if (_stepCum[i] > cur + 8) {
+          next = r.steps[i];
+          nextM = _stepCum[i] - cur;
+          break;
+        }
       }
     }
+
+    final straight = _d(pos, _dest);
+    final segBearing =
+        (_d.bearing(r.points[s.index], r.points[s.index + 1]) + 360) % 360;
 
     if (!mounted) return;
     state = NavState(
@@ -151,13 +210,16 @@ class NavigationNotifier extends StateNotifier<NavState> {
       remainingSeconds: seconds,
       nextStep: next,
       nextStepMeters: nextM,
-      bearing: (_d.bearing(r.points[s.index], r.points[s.index + 1]) + 360) % 360,
+      bearing: showOff && _heading != null ? _heading : segBearing,
       rerouting: state.rerouting,
-      arrived: remaining < 30,
-      snapped: s.dist <= offRouteMeters
-          ? _lerp(r.points[s.index], r.points[s.index + 1], s.t)
-          : null,
+      arrived: straight < 25 || (!showOff && remaining < 30),
+      snapped: showOff
+          ? null
+          : _lerp(r.points[s.index], r.points[s.index + 1], s.t),
       snapIndex: s.index,
+      offRoute: showOff,
+      nearEnd: straight <= nearEndMeters,
+      straightMeters: straight,
     );
   }
 
@@ -170,41 +232,37 @@ class NavigationNotifier extends StateNotifier<NavState> {
     if (_fetching) return;
     _fetching = true;
     _lastFetch = DateTime.now();
-    if (reroute && mounted) {
-      state = NavState(
-        route: state.route,
-        remainingMeters: state.remainingMeters,
-        remainingSeconds: state.remainingSeconds,
-        nextStep: state.nextStep,
-        nextStepMeters: state.nextStepMeters,
-        bearing: state.bearing,
-        rerouting: true,
+    var ok = false;
+    try {
+      if (reroute && mounted) state = state.copyWith(rerouting: true);
+      final r = await _svc.getRoute(
+        origin: pos,
+        destination: _dest,
+        heading: reroute ? _heading : null,
       );
+      if (!mounted) return;
+      if (r == null || r.points.length < 2) {
+        state = state.copyWith(rerouting: false, failed: state.route == null);
+      } else {
+        _prepare(r);
+        _last = 0;
+        _offCount = 0;
+        state = NavState(
+          route: r,
+          remainingMeters: r.distanceMeters,
+          remainingSeconds: r.durationSeconds,
+        );
+        ok = true;
+      }
+    } catch (e) {
+      debugPrint('NAV fetch: $e');
+      if (mounted) {
+        state = state.copyWith(rerouting: false, failed: state.route == null);
+      }
+    } finally {
+      _fetching = false;
     }
-    final r = await _svc.getRoute(origin: pos, destination: _dest);
-    _fetching = false;
-    if (!mounted) return;
-    if (r == null || r.points.length < 2) {
-      state = NavState(
-        route: state.route,
-        remainingMeters: state.remainingMeters,
-        remainingSeconds: state.remainingSeconds,
-        nextStep: state.nextStep,
-        nextStepMeters: state.nextStepMeters,
-        bearing: state.bearing,
-        failed: state.route == null,
-      );
-      return;
-    }
-    _prepare(r);
-    _last = 0;
-    _offCount = 0;
-    state = NavState(
-      route: r,
-      remainingMeters: r.distanceMeters,
-      remainingSeconds: r.durationSeconds,
-    );
-    await update(pos);
+    if (ok && mounted) await update(pos);
   }
 
   void _prepare(RouteResult r) {

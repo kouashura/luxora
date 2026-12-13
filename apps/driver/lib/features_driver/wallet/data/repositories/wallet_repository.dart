@@ -30,7 +30,7 @@ class WalletRepository {
       for (final doc in earnings.docs) {
         final d = doc.data();
         final price = (d['estimatedPrice'] as num?)?.toDouble() ?? 0;
-        final rate = (d['commissionRate'] as num?)?.toDouble() ?? 0.2;
+        final rate = (d['commissionRate'] as num?)?.toDouble() ?? 0.15;
         totalEarnings += price;
         totalCommission += price * rate;
       }

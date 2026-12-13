@@ -10,7 +10,6 @@ class NavBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final step = nav.nextStep;
     Widget content;
 
     if (nav.loading) {
@@ -28,19 +27,35 @@ class NavBanner extends StatelessWidget {
       content = const Text('Itinéraire indisponible, nouvelle tentative…',
           style: TextStyle(color: Colors.white));
     } else {
+      final step = nav.nextStep;
+      IconData icon;
+      String title;
+      String? sub;
+      if (nav.arrived) {
+        icon = Icons.flag_rounded;
+        title = 'Vous êtes arrivé';
+      } else if (nav.rerouting || nav.offRoute) {
+        icon = Icons.alt_route_rounded;
+        title = 'Recalcul…';
+        sub = 'Nous cherchons le meilleur chemin vers la destination.';
+      } else if (nav.nearEnd) {
+        icon = Icons.flag_rounded;
+        title = 'Destination à ${nav.straightText}';
+        sub = 'Le point exact est tout proche.';
+      } else {
+        icon = maneuverIcon(step?.type ?? '', step?.modifier);
+        title = nav.nextStepText;
+        sub = (step != null && step.instruction.isNotEmpty)
+            ? step.instruction
+            : null;
+      }
       content = Row(children: [
         Container(
           width: 48,
           height: 48,
           decoration: const BoxDecoration(
               color: LuxoraColors.champagne, shape: BoxShape.circle),
-          child: Icon(
-            nav.arrived
-                ? Icons.flag_rounded
-                : maneuverIcon(step?.type ?? '', step?.modifier),
-            color: LuxoraColors.obsidian,
-            size: 30,
-          ),
+          child: Icon(icon, color: LuxoraColors.obsidian, size: 30),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -49,20 +64,18 @@ class NavBanner extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                nav.arrived ? 'Vous êtes arrivé' : nav.nextStepText,
+                title,
                 style: const TextStyle(
                     color: LuxoraColors.champagne,
                     fontSize: 22,
                     fontWeight: FontWeight.w600),
               ),
-              if (nav.rerouting)
-                const Text('Recalcul de l\'itinéraire…',
-                    style: TextStyle(color: Colors.white70, fontSize: 13))
-              else if (step != null && step.instruction.isNotEmpty)
-                Text(step.instruction,
+              if (sub != null)
+                Text(sub,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 14)),
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 14)),
             ],
           ),
         ),

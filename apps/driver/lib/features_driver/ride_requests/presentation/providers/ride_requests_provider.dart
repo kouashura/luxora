@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:luxora_driver/features_driver/wallet/presentation/providers/ride_eligibility_provider.dart';
+import '../../../driver_home/presentation/providers/driver_status_provider.dart';
 
 import '../../../../core/firebase/providers/current_user_provider.dart';
 import '../../../../core/services/providers/driver_location_providers.dart';
@@ -17,6 +18,10 @@ final rideRequestsRepositoryProvider =
 final pendingRideRequestsProvider =
     StreamProvider.autoDispose<List<RideRequest>>((ref) {
   final uid = ref.watch(firebaseUidProvider);
+  // Hors ligne à l'écran : aucune offre n'est lue ni affichée.
+  if (!ref.watch(driverStatusProvider.select((s) => s.isOnline))) {
+    return Stream.value(const <RideRequest>[]);
+  }
   if (!ref.watch(canReceiveRidesProvider)) {
     return Stream.value(const <RideRequest>[]);
   }

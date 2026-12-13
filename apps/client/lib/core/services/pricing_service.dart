@@ -11,7 +11,7 @@ class PricingConfig {
     this.waitPerMinute = 500,
     this.freePauseMinutes = 5,
     this.pausePerMinute = 500,
-    this.commissionRate = 0.20,
+    this.commissionRate = 0.15,
     this.offerMinRatio = 0.90,
     this.offerMaxRatio = 1.30,
     this.cancelFreeSeconds = 120,

@@ -30,10 +30,18 @@ service cloud.firestore {
       allow read: if isOwner(driverId);
       allow create: if isOwner(driverId)
         && request.resource.data.get('walletBalance', 0) == 0
+        && !request.resource.data.keys().hasAny(
+             ['rating', 'ratingSum', 'ratingCount', 'tripCount', 'stats',
+              'vehicleCategory', 'vehicleStatus'])
         && request.resource.data.get('kycStatus', 'notSubmitted') == 'notSubmitted'
         && !('walletMinBalance' in request.resource.data);
       allow update: if isOwner(driverId)
-        && !changed().hasAny(['walletBalance', 'walletMinBalance', 'lastWalletUpdate'])
+        && !changed().hasAny(['walletBalance', 'walletMinBalance', 'lastWalletUpdate',
+          'rating', 'ratingSum', 'ratingCount', 'tripCount', 'stats',
+          'vehicleCategory', 'vehicleStatus'])
+        && (resource.data.get('kycStatus', 'notSubmitted') != 'approved'
+            || !changed().hasAny(['vehicleModel', 'vehiclePlate', 'vehicleBrand',
+                                  'vehicleColor', 'vehicleCategoryRequested']))
         && (!changed().hasAny(['kycStatus'])
             || request.resource.data.kycStatus == 'pendingReview');
       allow delete: if false;
@@ -76,8 +84,10 @@ service cloud.firestore {
             'endedEarly', 'billedDistanceM', 'serverPriced', 'priceAdjusted',
             'waitingCost', 'waitingMinutes',
             'pauseCost', 'pauseSeconds', 'pausedAt',
-            'declinedBy', 'createdAt'
+            'declinedBy', 'createdAt', 'ratingCounted'
           ])
+          && (!('ratingCounted' in resource.data)
+              || !changed().hasAny(['rating', 'ratedAt']))
           && (!changed().hasAny(['status'])
               || (request.resource.data.status in ['cancelled', 'waiting']
                   && !(resource.data.status in ['completed', 'cancelled']))))
@@ -93,7 +103,7 @@ service cloud.firestore {
             'waitingCost', 'pauseCost',
             'freeWaitMinutes', 'waitPerMinute', 'freePauseMinutes', 'pausePerMinute',
             'pricingVersion', 'serverPriced', 'priceAdjusted', 'completedAt',
-            'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt'
+            'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt', 'ratingCounted'
           ])
           && (!changed().hasAny(['status'])
               || request.resource.data.status != 'completed'))

@@ -66,12 +66,24 @@ class RoutingService {
     required LatLng origin,
     required LatLng destination,
     String costing = 'auto',
+    double? heading,
   }) async {
+    if (heading != null) {
+      final r = await _getRoute(origin, destination, heading);
+      if (r != null) return r;
+    }
+    return _getRoute(origin, destination, null);
+  }
+
+  Future<RouteResult?> _getRoute(
+      LatLng origin, LatLng destination, double? heading) async {
     try {
+      final bearing =
+          heading == null ? '' : '&bearings=${heading.round()},60;';
       final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'
           '${origin.longitude},${origin.latitude};'
           '${destination.longitude},${destination.latitude}'
-          '?geometries=polyline6&overview=full&annotations=congestion&steps=true&language=fr&access_token=$_token';
+          '?geometries=polyline6&overview=full&annotations=congestion&steps=true&language=fr$bearing&access_token=$_token';
       final response = await _client.get(Uri.parse(url));
       if (response.statusCode != 200) {
         debugPrint('ROUTING ERREUR ${response.statusCode}: ${response.body}');

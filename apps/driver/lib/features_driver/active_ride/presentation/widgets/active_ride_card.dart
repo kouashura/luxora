@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../domain/entities/active_ride.dart';
+import 'ride_preferences.dart';
 
 class ActiveRideCard extends StatelessWidget {
   const ActiveRideCard({super.key, required this.ride});
@@ -83,6 +84,11 @@ class ActiveRideCard extends StatelessWidget {
             address: ride.destinationAddress,
             color: LuxoraColors.error,
           ),
+
+          if (ride.preferences.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            RidePreferences(ids: ride.preferences),
+          ],
 
           const SizedBox(height: 16),
 

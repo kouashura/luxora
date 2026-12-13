@@ -224,6 +224,9 @@ class ActiveRideRepository {
                   (data['destinationLng'] as num).toDouble())
               : null),
       driverLatLng: _ll(data['driverLocation']),
+      preferences: ((data['preferences'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
     );
   }
 }

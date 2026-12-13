@@ -147,6 +147,9 @@ class RideRequestsRepository {
           .map((e) => e.toString())
           .toList(),
       commissionRate: (data['commissionRate'] as num?)?.toDouble() ?? 0.15,
+      preferences: ((data['preferences'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
     );
   }
 }

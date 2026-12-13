@@ -218,7 +218,9 @@ class _RideRouteMapState extends State<RideRouteMap> {
       if (a != null) {
         a.geometry = Point(coordinates: Position(lng, lat));
         a.iconRotate = _bearing;
-        await mgr.update(a);
+        try {
+          await mgr.update(a);
+        } catch (_) {}
       }
       _shownDriver = ll.LatLng(lat, lng);
       if (i >= steps) t.cancel();
@@ -232,7 +234,28 @@ class _RideRouteMapState extends State<RideRouteMap> {
     super.dispose();
   }
 
+  bool _drawing = false;
+  bool _redraw = false;
+
   Future<void> _draw() async {
+    if (_drawing) {
+      _redraw = true;
+      return;
+    }
+    _drawing = true;
+    try {
+      do {
+        _redraw = false;
+        await _drawNow();
+      } while (_redraw);
+    } catch (e) {
+      debugPrint('MAP draw: $e');
+    } finally {
+      _drawing = false;
+    }
+  }
+
+  Future<void> _drawNow() async {
     final lines = _lines, circles = _circles;
     if (lines == null || circles == null) return;
     _sig = _signature();
@@ -394,7 +417,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
 
     if (old.progressIndex != widget.progressIndex ||
         old.progressPoint != widget.progressPoint) {
-      _updateDone();
+      if (!_drawing) _updateDone();
     }
 
     // Suivi du chauffeur

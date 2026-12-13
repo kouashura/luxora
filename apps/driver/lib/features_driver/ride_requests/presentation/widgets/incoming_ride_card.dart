@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../../design_system/components/buttons/luxora_primary_button.dart';
 import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../../design_system/foundations/typography/luxora_text_styles.dart';
+import '../../../active_ride/presentation/widgets/ride_preferences.dart';
 import '../../domain/entities/ride_request.dart';
 
 class IncomingRideCard extends StatelessWidget {
@@ -136,6 +137,11 @@ class IncomingRideCard extends StatelessWidget {
             label: 'ARRIVÉE',
             address: request.destinationAddress,
           ),
+
+          if (request.preferences.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            RidePreferences(ids: request.preferences),
+          ],
 
           if (request.distanceKm != null || request.durationMin != null) ...[
             const SizedBox(height: 12),

@@ -35,7 +35,7 @@ class StatsRepository {
           acceptedCount++;
 
           final price = (data['estimatedPrice'] as num?)?.toDouble() ?? 0;
-          final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
+          final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.15;
           final km = (data['distanceKm'] as num?)?.toDouble() ?? 0;
           final min = (data['durationMin'] as num?)?.toInt() ?? 0;
 

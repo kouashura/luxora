@@ -42,7 +42,7 @@ final driverStatsProvider = StreamProvider<DriverStats>((ref) {
       final price = (data['finalPrice'] as num?)?.toDouble() ??
           (data['estimatedPrice'] as num?)?.toDouble() ??
           0;
-      final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.2;
+      final rate = (data['commissionRate'] as num?)?.toDouble() ?? 0.15;
       earnings += price * (1 - rate);
     }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../driver_home/presentation/providers/driver_status_provider.dart';
 
 import '../../../../core/firebase/providers/current_user_provider.dart';
 import '../../../driver_auth/presentation/providers/driver_auth_provider.dart';
@@ -74,11 +75,18 @@ class ProfileActionNotifier extends StateNotifier<ProfileActionState> {
 
   Future<bool> signOut() async {
     final uid = _ref.read(firebaseUidProvider);
-    if (uid == null) return false;
 
     state = const ProfileActionState(isLoading: true);
     try {
-      await _ref.read(driverProfileRepositoryProvider).setOffline(uid);
+      // Arrête le suivi GPS et le battement de position, puis passe hors ligne.
+      try {
+        await _ref.read(driverStatusProvider.notifier).goOffline();
+      } catch (_) {}
+      if (uid != null) {
+        try {
+          await _ref.read(driverProfileRepositoryProvider).setOffline(uid);
+        } catch (_) {}
+      }
       await _ref.read(driverSignupProvider.notifier).signOut();
       state = const ProfileActionState();
       return true;
