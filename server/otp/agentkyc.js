@@ -38,7 +38,7 @@ export default function mountAgentKyc(app, { admin, db }) {
         const b = admin.storage().bucket(n);
         const [ok] = await b.exists();
         if (ok) { bucketCache = b; return b; }
-      } catch (_) {}
+      } catch (e) { console.error("agent/kyc bucket", n, "->", e.message); }
     }
     throw fail(500, "Stockage des documents introuvable.");
   }
