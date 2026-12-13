@@ -23,6 +23,7 @@ button.ghost{background:#1a1a1d;color:#d8c08a;border:1px solid #333}button:disab
 </section>
 <section id="app" class="hide">
   <div class="row"><span id="who" class="muted"></span><a href="#" id="btnOut" style="color:#d8c08a">Déconnexion</a></div>
+  <h2>VALIDATION DES CHAUFFEURS</h2><div id="kyc"></div>
   <h2>DEMANDES EN ATTENTE</h2><div id="reqs"></div>
   <h2>RECHARGE MANUELLE</h2>
   <input id="phone" inputmode="tel" placeholder="Nom, plaque ou téléphone">
@@ -52,7 +53,7 @@ function logout(){token=null;sessionStorage.clear();view()}
 $("#btnOut").onclick=e=>{e.preventDefault();logout()};
 $("#btnLogin").onclick=async()=>{try{
   const d=await api("/agent/login",{method:"POST",body:JSON.stringify({email:$("#email").value.trim(),password:$("#pass").value})});
-  token=d.idToken;sessionStorage.setItem("t",token);$("#who").textContent=d.name;$("#pass").value="";view();refresh()
+  token=d.idToken;sessionStorage.setItem("t",token);$("#who").textContent=d.name;$("#pass").value="";view();refresh();loadKyc()
 }catch(e){flash(e.message)}};
 function pick(d){cur=d;ref=crypto.randomUUID();
   $("#drvInfo").replaceChildren(
@@ -79,6 +80,53 @@ $("#btnPay").onclick=async()=>{
     flash((d.duplicate?"Déjà enregistré. ":"Recharge effectuée. ")+"Nouveau solde : "+fmt(d.balanceAfter),"ok");
     $("#drv").classList.add("hide");$("#phone").value="";$("#amount").value="";cur=null;reqId=null;refresh()
   }catch(e){flash(e.message)}finally{b.disabled=false}};
+const CLASSES=[["berline","Berline"],["suv","SUV"],["van","Van"],["limousine","Limousine"],["prestige","Prestige"]];
+async function blobUrl(p){
+  const r=await fetch(p,{headers:{Authorization:"Bearer "+token}});
+  if(!r.ok)throw new Error("Document indisponible.");
+  return URL.createObjectURL(await r.blob())}
+function kycCard(d){
+  const docs=el("div",{});
+  const sel=el("select",{style:"width:100%;padding:12px;border-radius:10px;background:#1a1a1d;color:#eee;border:1px solid #333;margin:6px 0;font-size:16px"},
+    el("option",{value:""},"Gamme du véhicule…"),...CLASSES.map(c=>el("option",{value:c[0]},c[1])));
+  return el("div",{class:"card"},
+    el("div",{class:"row"},el("b",{},d.name||"Sans nom"),el("span",{class:"muted"},d.submittedAt?new Date(d.submittedAt).toLocaleDateString("fr-FR"):"")),
+    el("div",{class:"row"},"Téléphone",d.phone||"manquant"),
+    el("div",{class:"row"},"Véhicule",((d.vehicle||"")+" "+(d.plate||"")).trim()||"manquant"),
+    ...(d.complete?[]:[el("div",{class:"msg err"},"Dossier incomplet : téléphone ou plaque manquant.")]),
+    el("button",{class:"ghost",onclick:async e=>{
+      const b=e.target;b.disabled=true;
+      try{
+        const r=await api("/agent/kyc/docs?id="+encodeURIComponent(d.id));
+        if(!r.files.length){docs.replaceChildren(el("div",{class:"msg err"},"Aucun document envoyé."));return}
+        docs.replaceChildren();
+        for(const f of r.files){
+          const u=await blobUrl("/agent/kyc/file?id="+encodeURIComponent(d.id)+"&name="+encodeURIComponent(f.name));
+          docs.append(el("div",{class:"muted"},f.label),el("img",{src:u,style:"width:100%;border-radius:10px;margin:6px 0"}))}
+      }catch(x){flash(x.message)}finally{b.disabled=false}}},"Voir les documents"),
+    docs,sel,
+    el("button",{onclick:async()=>{
+      if(!sel.value)return flash("Choisissez la gamme du véhicule.");
+      if(!confirm("Approuver "+(d.name||"ce chauffeur")+" ("+sel.options[sel.selectedIndex].text+") ?"))return;
+      try{await api("/agent/kyc/approve",{method:"POST",body:JSON.stringify({driverId:d.id,vehicleClass:sel.value})});
+        flash("Chauffeur approuvé.","ok");loadKyc(kycAll)}catch(x){flash(x.message)}}},"Approuver"),
+    el("button",{class:"ghost",onclick:async()=>{
+      const reason=prompt("Motif du refus (visible par le chauffeur) :");
+      if(!reason)return;
+      if(reason.trim().length<5)return flash("Motif trop court.");
+      try{await api("/agent/kyc/reject",{method:"POST",body:JSON.stringify({driverId:d.id,reason:reason.trim()})});
+        flash("Dossier refusé.","ok");loadKyc(kycAll)}catch(x){flash(x.message)}}},"Refuser"))}
+let kycAll=false;
+async function loadKyc(all){
+  kycAll=!!all;
+  try{
+    const r=await api("/agent/kyc/pending"+(all?"?all=1":""));
+    $("#kyc").replaceChildren(
+      ...(r.drivers.length?r.drivers.map(kycCard):[el("div",{class:"muted"},"Aucun dossier à valider.")]),
+      el("button",{class:"ghost",onclick:()=>loadKyc(!kycAll)},kycAll?"Masquer les dossiers incomplets":"Afficher aussi les dossiers incomplets"),
+      el("button",{class:"ghost",onclick:()=>loadKyc(kycAll)},"Actualiser"))
+  }catch(e){flash(e.message)}}
+
 async function refresh(){
   try{
     const r=await api("/agent/requests");
@@ -93,5 +141,5 @@ async function refresh(){
       el("span",{},x.driverName+" · "+new Date(x.at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})),el("b",{},fmt(x.amount))))
     :[el("div",{class:"muted"},"Aucune recharge.")]))
   }catch(e){}}
-view();if(token)refresh();setInterval(()=>{if(token)refresh()},20000);
+view();if(token){refresh();loadKyc()}setInterval(()=>{if(token)refresh()},20000);
 </script></main></body></html>
