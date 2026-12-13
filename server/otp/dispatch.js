@@ -329,7 +329,7 @@ export function mountDispatch(app, { admin, db }) {
       const ref = db.collection("bookings").doc(id);
       await db.runTransaction(async (tx) => {
         const b = (await tx.get(ref)).data();
-        if (!b || b.ratingCounted || typeof b.rating !== "number" || !b.driverId) return;
+        if (!b || b.ratingCounted || b.status !== "completed" || typeof b.rating !== "number" || !b.driverId) return;
         const dref = db.collection("drivers").doc(b.driverId);
         const d = (await tx.get(dref)).data() || {};
         const r = Math.max(1, Math.min(5, b.rating));
