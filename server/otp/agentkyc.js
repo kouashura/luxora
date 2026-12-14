@@ -99,6 +99,47 @@ export default function mountAgentKyc(app, { admin, db }) {
     res.json({ drivers: list });
   }));
 
+  app.post("/agent/kyc/complete", auth, wrap(async (req, res) => {
+    const b = req.body || {};
+    const id = checkId(b.driverId);
+    const name = String(b.fullName || "").trim().slice(0, 80);
+    const model = String(b.vehicleModel || "").trim().slice(0, 60);
+    const plate = String(b.vehiclePlate || "").trim().slice(0, 20);
+    let d = String(b.phone || "").replace(/\D/g, "");
+    if (d.length === 13 && d.startsWith("225")) d = d.slice(3);
+    if (name.length < 2) throw fail(400, "Nom requis.");
+    if (d.length !== 10) throw fail(400, "Téléphone à 10 chiffres requis.");
+    if (plate.length < 4) throw fail(400, "Plaque requise (4 caractères minimum).");
+    const ref = db.collection("drivers").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) throw fail(404, "Chauffeur introuvable.");
+    const upd = { fullName: name, phoneNumber: "+225" + d, vehiclePlate: plate };
+    if (model) upd.vehicleModel = model;
+    await ref.update(upd);
+    await db.collection("agentKyc").add({
+      driverId: id, action: "completed",
+      agentUid: req.agent.uid, agentName: req.agent.name, at: FV.serverTimestamp(),
+    });
+    res.json({ ok: true });
+  }));
+
+  app.post("/agent/kyc/remove", auth, wrap(async (req, res) => {
+    const id = checkId((req.body || {}).driverId);
+    const ref = db.collection("drivers").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) throw fail(404, "Chauffeur introuvable.");
+    await ref.update({
+      deleted: true, deletedAt: FV.serverTimestamp(), deletedBy: req.agent.uid,
+      isOnline: false, status: "offline",
+      kycStatus: "rejected", kycRejectReason: "Compte désactivé.",
+    });
+    await db.collection("agentKyc").add({
+      driverId: id, action: "removed",
+      agentUid: req.agent.uid, agentName: req.agent.name, at: FV.serverTimestamp(),
+    });
+    res.json({ ok: true });
+  }));
+
   app.get("/agent/kyc/docs", auth, wrap(async (req, res) => {
     const id = checkId(req.query.id);
     const s = await db.collection("drivers").doc(id).collection("documents").limit(10).get();
