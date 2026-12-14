@@ -93,7 +93,7 @@ export default function mountAgentKyc(app, { admin, db }) {
 
   app.get("/agent/kyc/pending", auth, wrap(async (req, res) => {
     const s = await db.collection("drivers").where("kycStatus", "==", "pendingReview").limit(200).get();
-    let list = s.docs.map((x) => card(x.id, x.data()));
+    let list = s.docs.filter((x) => !x.data().deleted).map((x) => card(x.id, x.data()));
     if (req.query.all !== "1") list = list.filter((c) => c.complete);
     list.sort((a, b) => String(a.submittedAt || "").localeCompare(String(b.submittedAt || "")));
     res.json({ drivers: list });
