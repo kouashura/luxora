@@ -95,6 +95,21 @@ function completeForm(d){
     el("button",{onclick:async()=>{
       try{await api("/agent/kyc/complete",{method:"POST",body:JSON.stringify({driverId:d.id,fullName:n.value,phone:p.value,vehicleModel:m.value,vehiclePlate:pl.value})});
         flash("Informations enregistrées.","ok");loadKyc(kycAll)}catch(x){flash(x.message)}}},"Enregistrer les informations")]}
+function extraRows(d){
+  const x=d.extra||{};
+  const row=(a,b)=>el("div",{class:"row"},a,b||"manquant");
+  const fr=s=>{const t=new Date(s);return isNaN(t)?"":t.toLocaleDateString("fr-FR")};
+  const miss=!(x.birthDate&&x.city&&x.licenseNumber&&x.licenseExpiry&&x.emergencyName&&x.emergencyPhone&&x.year&&x.color&&x.seats);
+  return [
+    row("E-mail",x.email),
+    row("Naissance",fr(x.birthDate)),
+    row("Commune",x.city),
+    row("Permis",(x.licenseNumber||"")+(x.licenseExpiry?" · exp. "+fr(x.licenseExpiry):"")),
+    row("Urgence",((x.emergencyName||"")+" "+(x.emergencyPhone||"")).trim()),
+    row("Détails véhicule",[x.year,x.color,x.seats?x.seats+" places":""].filter(Boolean).join(" · ")),
+    row("Gamme demandée",x.requested),
+    ...(miss?[el("div",{class:"msg err"},"Inscription incomplète (ancien dossier ou champs manquants).")]:[])
+  ]}
 function kycCard(d){
   const docs=el("div",{});
   const sel=el("select",{style:"width:100%;padding:12px;border-radius:10px;background:#1a1a1d;color:#eee;border:1px solid #333;margin:6px 0;font-size:16px"},
@@ -103,6 +118,7 @@ function kycCard(d){
     el("div",{class:"row"},el("b",{},d.name||"Sans nom"),el("span",{class:"muted"},d.submittedAt?new Date(d.submittedAt).toLocaleDateString("fr-FR"):"")),
     el("div",{class:"row"},"Téléphone",d.phone||"manquant"),
     el("div",{class:"row"},"Véhicule",((d.vehicle||"")+" "+(d.plate||"")).trim()||"manquant"),
+    ...extraRows(d),
     ...(d.complete?[]:completeForm(d)),
     el("button",{class:"ghost",onclick:async e=>{
       const b=e.target;b.disabled=true;

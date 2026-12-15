@@ -91,9 +91,17 @@ export default function mountAgentKyc(app, { admin, db }) {
     return String(id);
   };
 
+  const extraOf = (d) => ({
+    email: d.email || "", birthDate: d.birthDate || "", city: d.city || "",
+    licenseNumber: d.licenseNumber || "", licenseExpiry: d.licenseExpiry || "",
+    emergencyName: d.emergencyContactName || "", emergencyPhone: d.emergencyContactPhone || "",
+    year: d.vehicleYear || "", color: d.vehicleColor || "", seats: d.vehicleSeats || "",
+    requested: d.vehicleCategoryRequested || "",
+  });
+
   app.get("/agent/kyc/pending", auth, wrap(async (req, res) => {
     const s = await db.collection("drivers").where("kycStatus", "==", "pendingReview").limit(200).get();
-    let list = s.docs.filter((x) => !x.data().deleted).map((x) => card(x.id, x.data()));
+    let list = s.docs.filter((x) => !x.data().deleted).map((x) => ({ ...card(x.id, x.data()), extra: extraOf(x.data()) }));
     if (req.query.all !== "1") list = list.filter((c) => c.complete);
     list.sort((a, b) => String(a.submittedAt || "").localeCompare(String(b.submittedAt || "")));
     res.json({ drivers: list });
