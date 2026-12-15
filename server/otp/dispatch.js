@@ -49,7 +49,7 @@ function score(d, prox, idleMs) {
   return W.prox * prox + W.rating * rScore + W.rel * rel + W.reg * reg + W.fair * fair;
 }
 
-const VMODE = process.env.VEHICLE_MATCH || "log"; // off | log | enforce
+const VMODE = process.env.VEHICLE_MATCH || "enforce"; // off | log | enforce
 const _vlog = new Map();
 function vehicleOk(b, d, uid) {
   if (VMODE === "off") return true;
@@ -259,7 +259,7 @@ export function mountDispatch(app, { admin, db }) {
         tried: FV.arrayUnion(c.uid), offerIsChain: !!c.chain,
       });
       if (ok) {
-        console.log("dispatch", id, "->", c.uid, c.chain ? "(file)" : "", "score", c.score.toFixed(2));
+        console.log("dispatch", id, "->", c.uid, c.chain ? "(file)" : "", "score", c.score.toFixed(2), "| demande:", bookingCategory(b) || "?");
         db.collection("drivers").doc(c.uid).update({ "stats.offers": FV.increment(1) }).catch(() => {});
         if (prev) outcome(prev, declined.has(prev));
       }
