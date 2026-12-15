@@ -220,6 +220,10 @@ export function mountDispatch(app, { admin, db }) {
     try {
       const ref = db.collection("bookings").doc(id);
       const b = (await ref.get()).data();
+      if (b && b.status === "pending" && b.clientPhone) {
+        // Le numéro du client ne reste jamais sur une course remise en recherche.
+        await ref.update({ clientPhone: FV.delete() }).catch(() => {});
+      }
       if (!b || b.status !== "pending" || !needs(b)) return;
       const now = Date.now();
       if (!b.dispatchStartedAt) {
@@ -284,7 +288,7 @@ export function mountDispatch(app, { admin, db }) {
           const del = FV.delete();
           tx.update(ref, {
             status: "pending", driverId: del, driverName: del, driverPhone: del, driverVehicle: del,
-            driverPlate: del, driverBrand: del, driverColor: del, driverRating: del, queuedAt: del,
+            driverPlate: del, driverBrand: del, driverColor: del, driverRating: del, clientPhone: del, queuedAt: del,
             driverLocation: del, driverLocationUpdatedAt: del,
             declinedBy: FV.arrayUnion(b.driverId),
             offered: [], tried: [], dispatchPhase: "searching", dispatchStartedAt: TS.now(),
@@ -306,7 +310,7 @@ export function mountDispatch(app, { admin, db }) {
     const del = FV.delete();
     await db.collection("bookings").doc(id).update({
       status: "pending", driverId: del, driverName: del, driverPhone: del, driverVehicle: del,
-      driverPlate: del, driverBrand: del, driverColor: del, driverRating: del, queuedAt: del,
+      driverPlate: del, driverBrand: del, driverColor: del, driverRating: del, clientPhone: del, queuedAt: del,
       offered: [], tried: [], dispatchPhase: "searching", dispatchStartedAt: TS.now(),
       dispatchSeq: (b.dispatchSeq || 0) + 1,
     }).catch((e) => console.error("dispatch release", e.message));

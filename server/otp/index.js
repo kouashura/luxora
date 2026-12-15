@@ -1,3 +1,4 @@
+import mountContactCopy from "./contactcopy.js";
 import mountHealth from "./health.js";
 import express from "express";
 import crypto from "crypto";
@@ -244,6 +245,7 @@ mountAgentKyc(app, { admin, db });
 mountWavePages(app);
 mountDispatch(app, { admin, db });
 mountHealth(app, { admin, db });
+mountContactCopy(app, { admin, db });
 mountShare(app, { admin, db });
 mountRides(app, { admin, db });
 
