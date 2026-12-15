@@ -81,6 +81,7 @@ function candidates(b, st, R, excl, now) {
     if (excl.has(uid) || st.queuedBy.has(uid)) continue;
     if (d.kycStatus !== "approved") continue;
     if (d.status === "offDuty") continue;
+    if (d.deleted === true) continue;
     if (String(d.phoneNumber || "").length < 10 || String(d.vehiclePlate || "").length < 4) continue;
     if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) continue;
     if (!vehicleOk(b, d, uid)) continue;
@@ -131,6 +132,7 @@ function explainOnce(id, b, st, now) {
   for (const doc of st.drivers) {
     const d = doc.data(), why = [];
     if (d.kycStatus !== "approved") why.push("kyc=" + d.kycStatus);
+    if (d.deleted === true) why.push("compte désactivé");
     if (String(d.phoneNumber || "").length < 10) why.push("téléphone manquant");
     if (String(d.vehiclePlate || "").length < 4) why.push("plaque manquante");
     { const need = bookingCategory(b), have = driverCategory(d); if (need && have !== need) why.push("véhicule " + (have || "non classé") + " ≠ " + need); }
@@ -455,7 +457,7 @@ export function mountDispatch(app, { admin, db }) {
         if (ms(b.offerExpiresAt) && ms(b.offerExpiresAt) + 5000 < Date.now()) fail("Offre expirée.");
         if (act.size !== 1 || act.docs[0].data().status !== "in_progress") fail("Vous devez être en course pour réserver la suivante.");
         if (!qd.empty) fail("Vous avez déjà une course en attente.");
-        if (d.kycStatus !== "approved") fail("Compte non validé.");
+        if (d.kycStatus !== "approved" || d.deleted === true) fail("Compte non validé.");
         if (Number(d.walletBalance || 0) < Number(d.walletMinBalance ?? MIN_BAL_DEFAULT)) fail("Solde insuffisant : rechargez votre portefeuille.");
         if (!vehicleOk(b, d, uid)) fail("Cette course demande un autre type de véhicule.");
         const loc = pt(d.location), cur = act.docs[0].data();
