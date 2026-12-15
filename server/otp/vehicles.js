@@ -48,6 +48,6 @@ export function bookingCategory(b) {
 export function driverCategory(d) {
   if (!d) return null;
   // Seule la catégorie validée par Luxora compte (jamais le texte saisi par le chauffeur).
-  if (String(d.vehicleStatus || "") !== "approved") return null;
+  if (String(d.kycStatus || "") !== "approved" && String(d.vehicleStatus || "") !== "approved") return null;
   return normalizeCategory(d.vehicleClass) || normalizeCategory(d.vehicleCategory);
 }
