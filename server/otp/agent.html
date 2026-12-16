@@ -35,6 +35,7 @@ button.ghost{background:#1a1a1d;color:#d8c08a;border:1px solid #333}button:disab
     <div class="chips" id="chips"></div>
     <button id="btnPay">Créditer</button>
   </div>
+  <h2>COURSES ENGAGÉES</h2><div id="stuck"></div>
   <h2>MES DERNIÈRES RECHARGES</h2><div id="hist"></div>
 </section>
 <script>
@@ -172,4 +173,32 @@ async function refresh(){
     :[el("div",{class:"muted"},"Aucune recharge.")]))
   }catch(e){}}
 view();if(token){refresh();loadKyc()}setInterval(()=>{if(token)refresh()},20000);
+
+const STAT={accepted:"Acceptée",driver_arriving:"En route",arrived:"Arrivé",waiting:"En attente",in_progress:"En course",queued:"Réservée"};
+async function loadStuck(){
+  if(!token)return;
+  try{
+    const r=await api("/agent/rides/engaged");
+    const box=$("#stuck");
+    if(!r.rides.length){box.replaceChildren(el("div",{class:"muted"},"Aucune course engagée."));return}
+    box.replaceChildren(...r.rides.map(x=>{
+      const stale=(x.ageMin||0)>90||((x.signalMin==null||x.signalMin>10)&&x.status!=="in_progress");
+      const act=async(action,msg)=>{
+        if(!confirm(msg))return;
+        try{
+          const o=await api("/agent/rides/release",{method:"POST",body:JSON.stringify({bookingId:x.id,action})});
+          flash(o.result==="remise_en_recherche"?"Chauffeur libéré, course remise en recherche.":"Course annulée, chauffeur libéré.","ok");
+          loadStuck()
+        }catch(e){flash(e.message)}};
+      return el("div",{class:"card"},
+        el("div",{class:"row"},(STAT[x.status]||x.status),(x.ageMin==null?"":x.ageMin+" min")),
+        el("div",{class:"row"},"Chauffeur",(x.driverName||x.driverId.slice(0,6))+(x.driverPhone?" · "+x.driverPhone:"")),
+        el("div",{class:"row"},"Client",x.clientName),
+        el("div",{class:"row"},"Signal",x.online?(x.signalMin==null?"inconnu":"il y a "+x.signalMin+" min"):"hors ligne"),
+        ...(stale?[el("div",{class:"msg err"},"Course probablement abandonnée.")]:[]),
+        ...(x.status==="in_progress"?[]:[el("button",{onclick:()=>act("release","Libérer ce chauffeur ? Aucune pénalité.")},"Libérer le chauffeur")]),
+        el("button",{class:"ghost",onclick:()=>act("cancel","Annuler cette course ? Aucune pénalité pour le chauffeur.")},"Annuler la course"))}));
+  }catch(e){}
+}
+setInterval(loadStuck,20000);setTimeout(loadStuck,1500);
 </script></main></body></html>

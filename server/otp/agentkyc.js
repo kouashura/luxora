@@ -178,6 +178,69 @@ export default function mountAgentKyc(app, { admin, db }) {
     }).send(buf);
   }));
 
+  const ENGAGED = ["accepted", "driver_arriving", "arrived", "waiting", "in_progress", "queued"];
+  const PRE_TRIP = ["accepted", "driver_arriving", "arrived", "waiting"];
+  const tsMs = (t) => (t && t.toMillis ? t.toMillis() : 0);
+
+  // Courses qui retiennent un chauffeur (pour l'équipe).
+  app.get("/agent/rides/engaged", auth, wrap(async (req, res) => {
+    const s = await db.collection("bookings").where("status", "in", ENGAGED).limit(100).get();
+    const rides = [];
+    for (const doc of s.docs) {
+      const b = doc.data();
+      let phone = "", online = false, signalMin = null, name = b.driverName || "";
+      if (b.driverId) {
+        const d = (await db.collection("drivers").doc(b.driverId).get()).data() || {};
+        phone = d.phoneNumber || "";
+        name = name || d.fullName || "";
+        online = d.isOnline === true;
+        const last = Math.max(tsMs(d.locationUpdatedAt), tsMs(d.onlineAt));
+        signalMin = last ? Math.round((Date.now() - last) / 60000) : null;
+      }
+      const since = Math.max(tsMs(b.acceptedAt), tsMs(b.createdAt));
+      rides.push({
+        id: doc.id, status: b.status, driverId: b.driverId || "", driverName: name, driverPhone: phone,
+        clientName: b.clientName || "Client", online, signalMin,
+        ageMin: since ? Math.round((Date.now() - since) / 60000) : null,
+      });
+    }
+    rides.sort((a, b) => (b.ageMin || 0) - (a.ageMin || 0));
+    res.json({ rides });
+  }));
+
+  // Libère un chauffeur (remise en recherche ou annulation). Jamais de pénalité.
+  app.post("/agent/rides/release", auth, wrap(async (req, res) => {
+    const { bookingId, action } = req.body || {};
+    if (!bookingId || !["release", "cancel"].includes(action)) throw fail(400, "Demande invalide.");
+    const ref = db.collection("bookings").doc(String(bookingId));
+    const FV = admin.firestore.FieldValue, TS = admin.firestore.Timestamp, del = FV.delete();
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const b = snap.data();
+      if (!b || !ENGAGED.includes(b.status)) return "deja_libre";
+      if (action === "release" && b.status === "in_progress") throw fail(400, "Course en cours : utilisez Annuler.");
+      const ageMin = (Date.now() - tsMs(b.createdAt)) / 60000;
+      if (action === "release" && PRE_TRIP.includes(b.status) && b.driverId && ageMin <= 30) {
+        tx.update(ref, {
+          status: "pending", releasedBy: "agent", releaseReason: "libere_par_equipe",
+          declinedBy: FV.arrayUnion(b.driverId), offered: [], tried: [],
+          dispatchPhase: "searching", dispatchStartedAt: TS.now(), updatedAt: FV.serverTimestamp(),
+          driverId: del, driverName: del, driverPhone: del, driverVehicle: del, driverPlate: del,
+          driverBrand: del, driverColor: del, driverRating: del, driverLocation: del,
+          driverLocationUpdatedAt: del, acceptedAt: del, arrivedAt: del, clientPhone: del, queuedAt: del,
+        });
+        return "remise_en_recherche";
+      }
+      tx.update(ref, {
+        status: "cancelled", cancelledBy: "agent", cancelReason: "libere_par_equipe",
+        releasedBy: "agent", cancelledAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+      });
+      return "annulee";
+    });
+    console.log("agent: course", String(bookingId).slice(0, 6), action, "->", result);
+    res.json({ ok: true, result });
+  }));
+
   app.post("/agent/kyc/approve", auth, wrap(async (req, res) => {
     const { vehicleClass } = req.body || {};
     const id = checkId((req.body || {}).driverId);
