@@ -1,3 +1,5 @@
+import { mountTolls, tollCostOf } from "./tolls.js";
+
 const COMMISSION = Number(process.env.COMMISSION_RATE || 0.15);
 const MAPBOX = process.env.MAPBOX_TOKEN || "";
 
@@ -88,6 +90,8 @@ export default function mountRides(app, { admin, db }) {
   const FV = admin.firestore.FieldValue;
   const fail = (code, msg) => Object.assign(new Error(msg), { httpCode: code });
 
+  mountTolls(app, { admin, db, token: MAPBOX });
+
   app.post("/rides/complete", async (req, res) => {
     try {
       const h = req.headers.authorization || "";
@@ -148,8 +152,10 @@ export default function mountRides(app, { admin, db }) {
 
         // 3) Attente et pause avec le barème du serveur.
         const w = waitingOf(b, now), ps = pauseOf(b, now);
-        const finalPrice = price + w.cost + ps.cost;
-        const commission = Math.round(finalPrice * COMMISSION);
+        const tollCost = tollCostOf(b);
+        const finalPrice = price + w.cost + ps.cost + tollCost;
+        // Pas de commission sur le péage : le chauffeur l'a payé au guichet.
+        const commission = Math.round((finalPrice - tollCost) * COMMISSION);
 
         const balance = Number(ds.data().walletBalance) || 0;
         const newBalance = balance - commission;
@@ -159,7 +165,7 @@ export default function mountRides(app, { admin, db }) {
           waitingMinutes: w.minutes, waitingCost: w.cost,
           pauseSeconds: ps.seconds, pauseCost: ps.cost, pausedAt: FV.delete(),
           finalPrice, commissionAmount: commission, commissionRate: COMMISSION,
-          serverPriced: true, priceAdjusted: adjusted, pricingVersion: 2,
+          tollCost, serverPriced: true, priceAdjusted: adjusted, pricingVersion: 2,
           ...(endedEarly ? { endedEarly: true, fullPrice, billedDistanceM: Math.round(billedM) } : {}),
           updatedAt: FV.serverTimestamp(),
         });

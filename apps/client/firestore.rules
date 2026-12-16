@@ -11,9 +11,19 @@ service cloud.firestore {
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
+    function okStr(k, max) {
+      return !changed().hasAny([k])
+        || (request.resource.data[k] is string && request.resource.data[k].size() <= max);
+    }
+    function okInt(k, lo, hi) {
+      return !changed().hasAny([k])
+        || (request.resource.data[k] is int
+            && request.resource.data[k] >= lo && request.resource.data[k] <= hi);
+    }
     function profileComplete() {
       let d = get(/databases/$(database)/documents/drivers/$(request.auth.uid)).data;
-      return d.get('phoneNumber', '').size() >= 10
+      return !d.get('deleted', false)
+        && d.get('phoneNumber', '').size() >= 10
         && d.get('vehiclePlate', '').size() >= 4;
     }
 
@@ -32,18 +42,30 @@ service cloud.firestore {
         && request.resource.data.get('walletBalance', 0) == 0
         && !request.resource.data.keys().hasAny(
              ['rating', 'ratingSum', 'ratingCount', 'tripCount', 'stats',
-              'vehicleCategory', 'vehicleStatus'])
+              'vehicleCategory', 'vehicleStatus',
+              'deleted', 'deletedAt', 'deletedBy', 'vehicleClass', 'kycReviewedAt', 'kycReviewedBy'])
         && request.resource.data.get('kycStatus', 'notSubmitted') == 'notSubmitted'
         && !('walletMinBalance' in request.resource.data);
       allow update: if isOwner(driverId)
+        && !resource.data.get('deleted', false)
         && !changed().hasAny(['walletBalance', 'walletMinBalance', 'lastWalletUpdate',
           'rating', 'ratingSum', 'ratingCount', 'tripCount', 'stats',
-          'vehicleCategory', 'vehicleStatus'])
+          'vehicleCategory', 'vehicleStatus',
+          'deleted', 'deletedAt', 'deletedBy', 'vehicleClass', 'kycReviewedAt', 'kycReviewedBy'])
         && (resource.data.get('kycStatus', 'notSubmitted') != 'approved'
             || !changed().hasAny(['vehicleModel', 'vehiclePlate', 'vehicleBrand',
-                                  'vehicleColor', 'vehicleCategoryRequested']))
+                                  'vehicleColor', 'vehicleCategoryRequested',
+                                  'vehicleYear', 'vehicleSeats']))
         && (!changed().hasAny(['kycStatus'])
-            || request.resource.data.kycStatus == 'pendingReview');
+            || request.resource.data.kycStatus == 'pendingReview')
+        && okStr('firstName', 60) && okStr('lastName', 60) && okStr('fullName', 120)
+        && okStr('birthDate', 10) && okStr('phoneNumber', 16) && okStr('city', 60)
+        && okStr('licenseNumber', 30) && okStr('licenseExpiry', 10)
+        && okStr('emergencyContactName', 80) && okStr('emergencyContactPhone', 16)
+        && okStr('vehicleBrand', 40) && okStr('vehicleModel', 40)
+        && okStr('vehicleColor', 30) && okStr('vehiclePlate', 20)
+        && okStr('vehicleCategoryRequested', 20)
+        && okInt('vehicleYear', 1990, 2100) && okInt('vehicleSeats', 1, 9);
       allow delete: if false;
 
       match /walletTransactions/{txId} {
@@ -84,7 +106,7 @@ service cloud.firestore {
             'endedEarly', 'billedDistanceM', 'serverPriced', 'priceAdjusted',
             'waitingCost', 'waitingMinutes',
             'pauseCost', 'pauseSeconds', 'pausedAt',
-            'declinedBy', 'createdAt', 'ratingCounted'
+            'declinedBy', 'createdAt', 'ratingCounted', 'tollsPassed', 'tollCost'
           ])
           && (!('ratingCounted' in resource.data)
               || !changed().hasAny(['rating', 'ratedAt']))
@@ -103,7 +125,7 @@ service cloud.firestore {
             'waitingCost', 'pauseCost',
             'freeWaitMinutes', 'waitPerMinute', 'freePauseMinutes', 'pausePerMinute',
             'pricingVersion', 'serverPriced', 'priceAdjusted', 'completedAt',
-            'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt', 'ratingCounted'
+            'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt', 'ratingCounted', 'tollsPassed', 'tollCost'
           ])
           && (!changed().hasAny(['status'])
               || request.resource.data.status != 'completed'))
@@ -140,6 +162,25 @@ service cloud.firestore {
       );
 
       allow delete: if false;
+    }
+
+    // ─── Chat de course : client et chauffeur de la course uniquement ───
+    match /bookings/{bid}/messages/{mid} {
+      allow read: if signedIn() && (
+        get(/databases/$(database)/documents/bookings/$(bid)).data.clientId == request.auth.uid
+        || get(/databases/$(database)/documents/bookings/$(bid)).data.get('driverId', null) == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['senderId', 'role', 'text', 'createdAt'])
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.role in ['client', 'driver']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 500
+        && request.resource.data.createdAt == request.time
+        && (
+          get(/databases/$(database)/documents/bookings/$(bid)).data.clientId == request.auth.uid
+          || get(/databases/$(database)/documents/bookings/$(bid)).data.get('driverId', null) == request.auth.uid);
+      allow update, delete: if false;
     }
 
     // ─── Support chauffeur : réservé à son propriétaire ───
