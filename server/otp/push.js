@@ -9,7 +9,10 @@ export default function mountPush(app, { admin, db }) {
   async function tokenOf(coll, uid) {
     if (!uid) return null;
     const s = await db.collection(coll).doc(uid).get();
-    return s.exists ? s.data().fcmToken || null : null;
+    if (!s.exists) return null;
+    const d = s.data();
+    if (d.notifPush === false) { console.log("push: désactivées par", coll, String(uid).slice(0, 6)); return null; }
+    return d.fcmToken || null;
   }
 
   async function push(coll, uid, title, body, data) {
