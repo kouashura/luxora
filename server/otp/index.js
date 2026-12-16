@@ -7,6 +7,7 @@ import admin from "firebase-admin";
 import rateLimit from "express-rate-limit";
 import mountWallet from "./wallet.js";
 import mountAgent from "./agent.js";
+import mountRideGuard from "./rideGuard.js";
 import mountAgentKyc from "./agentkyc.js";
 import mountWavePages from "./wavepages.js";
 import mountRides from "./rides.js";
@@ -242,6 +243,7 @@ app.post("/otp/verify", checkAppCheck, h(async (req, res) => {
 
 mountWallet(app, { admin, db });
 mountAgent(app, { admin, db });
+mountRideGuard(app, { admin, db });
 mountAgentKyc(app, { admin, db });
 mountWavePages(app);
 mountDispatch(app, { admin, db });
