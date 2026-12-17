@@ -352,6 +352,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
 
                   // Bouton OK "je suis là"
                   if (status == 'arrived' && !_isWaiting) ...[
+                    _OnShow(onShow: _showArrivedDialog),
                     const SizedBox(height: 12),
                     LuxoraPrimaryButton(
                       label: 'OK, j’arrive',
@@ -465,6 +466,35 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
       body: 'Confirmez votre présence dans l\'app.',
     );
     ref.read(_alertServiceProvider).playArrivalAlert();
+    _showArrivedDialog();
+  }
+
+  bool _arrivedDialogOpen = false;
+
+  Future<void> _showArrivedDialog() async {
+    if (!mounted || _arrivedDialogOpen || _isWaiting) return;
+    _arrivedDialogOpen = true;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.directions_car_filled_rounded, size: 40),
+        title: const Text('Votre chauffeur est là'),
+        content: const Text('Il vous attend au point de prise en charge.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Plus tard'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('OK, j’arrive'),
+          ),
+        ],
+      ),
+    );
+    _arrivedDialogOpen = false;
+    if (ok == true && mounted) _handleWaitingClick();
   }
 
   String _titleFor(String status) {
@@ -937,4 +967,24 @@ class _StatusBanner extends ConsumerWidget {
         return ('En cours', LuxoraColors.champagne);
     }
   }
+}
+
+
+/// Lance [onShow] une fois, juste apres le premier affichage.
+class _OnShow extends StatefulWidget {
+  const _OnShow({required this.onShow});
+  final VoidCallback onShow;
+  @override
+  State<_OnShow> createState() => _OnShowState();
+}
+
+class _OnShowState extends State<_OnShow> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.onShow());
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
