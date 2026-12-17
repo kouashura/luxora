@@ -1,3 +1,4 @@
+import { settleRidePayment } from "./ridepay.js";
 import crypto from "node:crypto";
 import * as dp from "./digitalpaye.js";
 
@@ -146,9 +147,14 @@ export default function mountWallet(app, { admin, db }) {
         const q = await db.collection("rechargeRequests")
           .where("providerRef", "==", String(pref)).limit(1).get();
         if (!q.empty) id = q.docs[0].id;
+          else {
+            const q2 = await db.collection("ridePayments").where("providerRef", "==", String(pref)).limit(1).get();
+            if (!q2.empty) id = "ride_" + q2.docs[0].id;
+          }
       }
       if (!id) return res.status(200).end();
-      await creditIfPaid(String(id));
+      if (String(id).startsWith("ride_")) await settleRidePayment(String(id).slice(5));
+      else await creditIfPaid(String(id));
       res.status(200).end();
     } catch (e) {
       console.error("webhook failed:", e.message);

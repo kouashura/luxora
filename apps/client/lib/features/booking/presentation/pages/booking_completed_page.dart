@@ -1,7 +1,12 @@
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../app/router/route_names.dart';
 import '../../../../design_system/components/buttons/luxora_primary_button.dart';
@@ -13,6 +18,8 @@ import '../../../../design_system/layouts/luxora_scaffold.dart';
 import '../../data/services/booking_actions_provider.dart';
 import '../providers/booking_provider.dart';
 import '../providers/tracking_provider.dart';
+
+const _payApi = String.fromEnvironment('OTP_API_URL');
 
 class BookingCompletedPage extends ConsumerStatefulWidget {
   const BookingCompletedPage({super.key});
@@ -30,6 +37,39 @@ class _BookingCompletedPageState extends ConsumerState<BookingCompletedPage> {
   bool _ratingDone = false;
 
   Future<void> _handlePay(String bookingId) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.payments_outlined),
+              title: const Text('Espèces'),
+              subtitle: const Text('Je paie le chauffeur directement'),
+              onTap: () => Navigator.pop(ctx, 'cash'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.phone_android),
+              title: const Text('Wave'),
+              subtitle: const Text('Paiement mobile sécurisé'),
+              onTap: () => Navigator.pop(ctx, 'wave'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'cash') return _payCash(bookingId);
+    return _payWave(bookingId);
+  }
+
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  Future<void> _payCash(String bookingId) async {
     setState(() => _isPaying = true);
     try {
       await ref.read(bookingActionsServiceProvider).markAsPaid(bookingId);
@@ -38,15 +78,98 @@ class _BookingCompletedPageState extends ConsumerState<BookingCompletedPage> {
         _isPaid = true;
         _isPaying = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Paiement confirmé ✅')),
-      );
+      _toast('Paiement en espèces enregistré ✅');
     } catch (e) {
       if (!mounted) return;
       setState(() => _isPaying = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur paiement : $e')),
+      _toast('Erreur paiement : $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> _payCall(
+      String path, Map<String, dynamic> body) async {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final r = await http
+        .post(
+          Uri.parse('$_payApi$path'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 30));
+    final data = r.body.isEmpty
+        ? <String, dynamic>{}
+        : jsonDecode(r.body) as Map<String, dynamic>;
+    if (r.statusCode != 200) throw Exception(data['error'] ?? r.statusCode);
+    return data;
+  }
+
+  Future<void> _payWave(String bookingId) async {
+    final ctrl = TextEditingController(
+      text: (FirebaseAuth.instance.currentUser?.phoneNumber ?? '')
+          .replaceAll(RegExp(r'\D'), '')
+          .replaceFirst(RegExp(r'^225'), ''),
+    );
+    final phone = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Numéro Wave'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.phone,
+          maxLength: 10,
+          decoration: const InputDecoration(hintText: '07 XX XX XX XX'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('Payer'),
+          ),
+        ],
+      ),
+    );
+    if (phone == null || !mounted) return;
+    setState(() => _isPaying = true);
+    try {
+      final r = await _payCall(
+        '/rides/pay',
+        {'bookingId': bookingId, 'phone': phone},
       );
+      final id = r['id'] as String;
+      final url = r['url'] as String?;
+      if (url != null) {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      }
+      _toast('Validez le paiement dans Wave…');
+      for (var i = 0; i < 45 && mounted; i++) {
+        await Future<void>.delayed(const Duration(seconds: 4));
+        final s = (await _payCall('/rides/pay/$id/check', {}))['status'];
+        if (s == 'paid' || s == 'duplicate') {
+          if (!mounted) return;
+          setState(() {
+            _isPaid = true;
+            _isPaying = false;
+          });
+          _toast('Paiement Wave confirmé ✅');
+          return;
+        }
+        if (s == 'failed' || s == 'underpaid') break;
+      }
+      if (!mounted) return;
+      setState(() => _isPaying = false);
+      _toast('Paiement Wave non confirmé. Réessayez ou payez en espèces.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isPaying = false);
+      _toast(e.toString().contains('already_paid')
+          ? 'Course déjà payée.'
+          : 'Erreur Wave : $e');
     }
   }
 

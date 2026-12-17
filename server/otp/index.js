@@ -6,6 +6,7 @@ import crypto from "crypto";
 import admin from "firebase-admin";
 import rateLimit from "express-rate-limit";
 import mountWallet from "./wallet.js";
+import mountRidePay from "./ridepay.js";
 import mountAgent from "./agent.js";
 import { mountSos } from "./sos.js";
 import mountRideGuard from "./rideGuard.js";
@@ -243,6 +244,7 @@ app.post("/otp/verify", checkAppCheck, h(async (req, res) => {
 }));
 
 mountWallet(app, { admin, db });
+mountRidePay(app, { admin, db });
 mountAgent(app, { admin, db });
 mountSos(app, { admin, db, wa: { token: WA_TOKEN, phoneId: WA_PHONE_NUMBER_ID, version: GRAPH_VERSION, lang: WA_LANG } });
 mountRideGuard(app, { admin, db });
