@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../design_system/components/buttons/luxora_primary_button.dart';
@@ -35,6 +37,67 @@ class _DriverSchedulePageState extends ConsumerState<DriverSchedulePage> {
     _DaySchedule('Samedi'),
     _DaySchedule('Dimanche'),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  String _hhmm(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  TimeOfDay? _parseHhmm(Object? v) {
+    final p = (v ?? '').toString().split(':');
+    if (p.length != 2) return null;
+    final h = int.tryParse(p[0]), m = int.tryParse(p[1]);
+    return (h == null || m == null) ? null : TimeOfDay(hour: h, minute: m);
+  }
+
+  DocumentReference<Map<String, dynamic>>? get _driverRef {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return uid == null
+        ? null
+        : FirebaseFirestore.instance.collection('drivers').doc(uid);
+  }
+
+  Future<void> _load() async {
+    try {
+      final snap = await _driverRef?.get();
+      final list = snap?.data()?['schedule'];
+      if (!mounted || list is! List) return;
+      setState(() {
+        for (var i = 0; i < _schedule.length && i < list.length; i++) {
+          final m = list[i];
+          if (m is! Map) continue;
+          _schedule[i].enabled = m['enabled'] == true;
+          _schedule[i].start = _parseHhmm(m['start']);
+          _schedule[i].end = _parseHhmm(m['end']);
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<bool> _saveSchedule() async {
+    final ref = _driverRef;
+    if (ref == null) return false;
+    try {
+      await ref.update({
+        'schedule': [
+          for (final d in _schedule)
+            {
+              'enabled': d.enabled,
+              'start': _hhmm(d.start ?? const TimeOfDay(hour: 8, minute: 0)),
+              'end': _hhmm(d.end ?? const TimeOfDay(hour: 18, minute: 0)),
+            },
+        ],
+        'scheduleUpdatedAt': FieldValue.serverTimestamp(),
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<void> _pickTime(int index, bool isStart) async {
     final initial = isStart
@@ -82,7 +145,7 @@ class _DriverSchedulePageState extends ConsumerState<DriverSchedulePage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Définissez vos disponibilités hebdomadaires.',
+                    'Indiquez vos horaires habituels. Pour recevoir des courses, passez En ligne sur l\'accueil.',
                     style: LuxoraTextStyles.bodyMedium,
                   ),
 
@@ -109,11 +172,15 @@ class _DriverSchedulePageState extends ConsumerState<DriverSchedulePage> {
             child: LuxoraPrimaryButton(
               label: 'Enregistrer',
               icon: Icons.check_rounded,
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Horaires enregistrés.')),
-                );
-                Navigator.of(context).pop();
+              onPressed: () async {
+                final ok = await _saveSchedule();
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(ok
+                      ? 'Horaires enregistrés.'
+                      : 'Enregistrement impossible. Réessayez.'),
+                ));
+                if (ok) Navigator.of(context).pop();
               },
             ),
           ),

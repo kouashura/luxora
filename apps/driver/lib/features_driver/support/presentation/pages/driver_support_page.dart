@@ -10,9 +10,9 @@ import '../../../../../design_system/layouts/luxora_scaffold.dart';
 import '../../domain/entities/support.dart';
 import '../providers/support_provider.dart';
 
-const String _supportPhone = '+2250700000000';
-const String _supportEmail = 'support@luxora.app';
-const String _supportWhatsApp = '2250700000000';
+const String _supportPhone = '+2250711958528';
+const String _supportEmail = 'contact@shurahr.com';
+const String _supportWhatsApp = '2250711958528';
 
 class DriverSupportPage extends ConsumerWidget {
   const DriverSupportPage({super.key});

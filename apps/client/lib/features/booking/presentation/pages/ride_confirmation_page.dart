@@ -1,3 +1,4 @@
+import '../widgets/client_contact.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +20,7 @@ import 'package:latlong2/latlong.dart';
 import '../widgets/price_detail_card.dart';
 import '../widgets/booking_progress.dart';
 import '../widgets/price_elegant_row.dart';
+import '../providers/tolls_provider.dart';
 
 class RideConfirmationPage extends ConsumerStatefulWidget {
   const RideConfirmationPage({super.key});
@@ -75,6 +77,28 @@ class _RideConfirmationPageState
         .clampOffer(offer ?? quote.total, quote.total)
         .toDouble();
 
+    if (!await ensureClientContact(context)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Votre numéro est requis pour commander.')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    final dest = ref.read(selectedDestinationProvider)?.latLng;
+    final tolls = dest == null
+        ? null
+        : ref.read(tollsProvider(
+            tollKeyOf(ref.read(selectedPickupProvider), dest, vehicle.id)));
+    if (tolls != null && tolls.isLoading) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Vérification des péages, un instant…')),
+      );
+      return;
+    }
+
     setState(() => _isSubmitting = true);
 
     final bookingId = await ref
@@ -88,6 +112,7 @@ class _RideConfirmationPageState
             'offerPercent':
                 ((estimatedPrice / quote.total - 1) * 100).round(),
             ...ref.read(pricingServiceProvider).rulesSnapshot(),
+            'quotedTollTotal': tolls?.valueOrNull?.total ?? 0,
           },
         );
 
@@ -135,6 +160,22 @@ class _RideConfirmationPageState
             .clampOffer(offer ?? quote.total, quote.total)
             .toDouble();
     final estimatedDuration = Duration(minutes: rideMin + vehicle.eta);
+
+    final tolls = destNow == null
+        ? null
+        : ref.watch(tollsProvider(tollKeyOf(pickNow, destNow, vehicle.id)));
+    final tollList = tolls?.valueOrNull?.tolls ?? const <Toll>[];
+    final tollTotal = tolls?.valueOrNull?.total ?? 0;
+    final tollNotice = tolls == null
+        ? null
+        : tolls.when(
+            loading: () => 'Vérification des péages…',
+            error: (_, __) =>
+                'Péages non vérifiés : tout péage franchi sera ajouté au prix.',
+            data: (q) => q.total == 0
+                ? null
+                : 'Ce trajet passe par un péage : ${PricingService.format(q.total)} ajoutés au prix, seulement s’il est franchi.',
+          );
 
     return LuxoraScaffold(
         scrollable: false,
@@ -255,9 +296,16 @@ class _RideConfirmationPageState
                           color: LuxoraColors.divider,
                           height: 1,
                         ),
+                        for (final t in tollList) ...[
+                          PriceElegantRow(
+                            label: t.label,
+                            value: '+ ${PricingService.format(t.price)}',
+                          ),
+                          const Divider(color: LuxoraColors.divider, height: 1),
+                        ],
                         PriceElegantRow(
                           label: 'Total estimé',
-                          value: quote == null ? '...' : PricingService.format(estimatedPrice),
+                          value: quote == null ? '...' : PricingService.format(estimatedPrice + tollTotal),
                           isTotal: true,
                           isGold: true,
                         ),
@@ -266,6 +314,14 @@ class _RideConfirmationPageState
                   ),
 
                   const SizedBox(height: LuxoraSpacing.md),
+
+                  if (tollNotice != null) ...[
+                    LuxoraCard(
+                      goldBorder: true,
+                      child: Text(tollNotice, style: LuxoraTextStyles.bodySmall),
+                    ),
+                    const SizedBox(height: LuxoraSpacing.md),
+                  ],
 
                   PriceDetailCard(vehicleId: vehicle.id),
 

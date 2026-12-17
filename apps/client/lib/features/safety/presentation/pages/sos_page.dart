@@ -1,194 +1,174 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
-import '../../../../design_system/components/navigation/luxora_app_bar.dart';
-import '../../../../design_system/components/surfaces/luxora_card.dart';
-import '../../../../design_system/foundations/colors/luxora_colors.dart';
-import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
-import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
-import '../../../../design_system/layouts/luxora_scaffold.dart';
-import '../../../../l10n/generated/app_localizations.dart';
-import '../../domain/entities/emergency_contact.dart';
-import '../providers/safety_provider.dart';
-import '../widgets/emergency_contact_tile.dart';
-import '../widgets/sos_button.dart';
+const _api = String.fromEnvironment('OTP_API_URL');
 
-class SosPage extends ConsumerWidget {
+class SosPage extends StatefulWidget {
   const SosPage({super.key});
+  @override
+  State<SosPage> createState() => _SosPageState();
+}
+
+class _SosPageState extends State<SosPage> {
+  Map<String, dynamic> _contact = {};
+  String _status = '';
+  bool _busy = false;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final contactsAsync = ref.watch(emergencyContactsProvider);
-    final sosState = ref.watch(sosProvider);
-
-    return LuxoraScaffold(
-        scrollable: false,
-      applyPadding: false,
-      appBar: LuxoraAppBar(
-        forceBackButton: true,
-        overline: l10n.safetyOverline,
-        title: l10n.safetyTitle,
-      ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 16),
-            Text(
-              l10n.safetyHeadline,
-              style: LuxoraTextStyles.displayMedium.copyWith(fontSize: 28),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.safetySubtitle,
-              style: LuxoraTextStyles.bodyMedium,
-            ),
-
-            const SizedBox(height: LuxoraSpacing.xxxl),
-
-            Center(
-              child: SosButton(
-                onTriggered: () async {
-                  await ref.read(sosProvider.notifier).trigger();
-                  if (context.mounted) {
-                    _showTriggeredDialog(context, ref, l10n);
-                  }
-                },
-              ),
-            ),
-
-            const SizedBox(height: LuxoraSpacing.xl),
-
-            Center(
-              child: Text(
-                sosState.status == SosStatus.triggered
-                    ? l10n.safetyAlertSent
-                    : l10n.safetyHold,
-                style: LuxoraTextStyles.bodyMedium.copyWith(
-                  color: sosState.status == SosStatus.triggered
-                      ? LuxoraColors.success
-                      : LuxoraColors.textSecondary,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: LuxoraSpacing.xxxl),
-
-            Text(
-              l10n.safetyContacts.toUpperCase(),
-              style: LuxoraTextStyles.overline.copyWith(
-                fontSize: 10,
-                color: LuxoraColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            contactsAsync.when(
-              data: (contacts) => LuxoraCard(
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    for (var i = 0; i < contacts.length; i++) ...[
-                      EmergencyContactTile(contact: contacts[i]),
-                      if (i != contacts.length - 1)
-                        const Divider(
-                          color: LuxoraColors.divider,
-                          height: 1,
-                          indent: 70,
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-              loading: () => const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: LuxoraColors.champagne,
-                  ),
-                ),
-              ),
-              error: (_, __) => Text(
-                l10n.commonError,
-                style: LuxoraTextStyles.bodyMedium,
-              ),
-            ),
-
-            const SizedBox(height: LuxoraSpacing.xxxl),
-          ],
-        ),
-      ),
-    );
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  void _showTriggeredDialog(
-    BuildContext context,
-    WidgetRef ref,
-    AppLocalizations l10n,
-  ) {
-    showDialog<void>(
+  Future<Map<String, dynamic>> _send(String path, {Object? body, bool post = true}) async {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final uri = Uri.parse('$_api$path');
+    final headers = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
+    final r = await (post
+            ? http.post(uri, headers: headers, body: jsonEncode(body ?? {}))
+            : http.get(uri, headers: headers))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200) throw Exception('${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future<void> _load() async {
+    try {
+      final c = await _send('/sos/contact', post: false);
+      if (mounted) setState(() => _contact = c);
+    } catch (_) {
+      if (mounted) setState(() => _status = 'Contact non chargé. Vérifiez la connexion.');
+    }
+  }
+
+  Future<void> _edit() async {
+    final name = TextEditingController(text: _contact['name'] as String?);
+    final phone = TextEditingController(text: _contact['phone'] as String?);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Personne de confiance'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nom')),
+          TextField(
+              controller: phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Numéro WhatsApp')),
+          const SizedBox(height: 12),
+          const Text('En enregistrant, vous confirmez que cette personne accepte de recevoir vos alertes.'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final c = await _send('/sos/contact', body: {'name': name.text, 'phone': phone.text});
+      if (mounted) setState(() { _contact = c; _status = 'Contact enregistré.'; });
+    } catch (_) {
+      if (mounted) setState(() => _status = 'Numéro refusé ou connexion indisponible.');
+    }
+  }
+
+  Future<void> _alert() async {
+    if (_busy) return;
+    var left = 5;
+    Timer? timer;
+    final go = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      barrierColor: LuxoraColors.obsidian.withOpacity(0.9),
-      builder: (context) => Dialog(
-        backgroundColor: LuxoraColors.charcoal,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(
-            color: LuxoraColors.dividerGold,
-            width: 0.5,
-          ),
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        timer ??= Timer.periodic(const Duration(seconds: 1), (t) {
+          if (--left <= 0) {
+            t.cancel();
+            Navigator.pop(c, true);
+          } else {
+            set(() {});
+          }
+        });
+        return AlertDialog(
+          title: Text('Alerte dans $left s'),
+          actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('ANNULER'))],
+        );
+      }),
+    );
+    timer?.cancel();
+    if (go != true || !mounted) return;
+    setState(() { _busy = true; _status = 'Envoi…'; });
+    String? url;
+    var sent = false;
+    try {
+      final r = await _send('/sos/alert');
+      sent = r['sent'] == true;
+      url = r['url'] as String?;
+    } catch (_) {}
+    if (sent) {
+      _status = 'Alerte transmise à WhatsApp. Appelez aussi les secours.';
+    } else {
+      final phone = (_contact['phone'] as String?) ?? '';
+      final text = 'SOS Luxora : j’ai besoin d’aide, appelez-moi.${url == null ? '' : ' Mon trajet : $url'}';
+      var opened = false;
+      if (phone.isNotEmpty) {
+        try {
+          opened = await launchUrl(
+              Uri.parse('https://wa.me/${phone.substring(1)}?text=${Uri.encodeComponent(text)}'),
+              mode: LaunchMode.externalApplication);
+        } catch (_) {}
+      }
+      _status = opened
+          ? 'PAS ENCORE ENVOYÉ : appuyez sur Envoyer dans WhatsApp.'
+          : 'ALERTE NON ENVOYÉE. Appelez les secours.';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _call(String label, String number) => Expanded(
+        child: OutlinedButton(
+          onPressed: () => launchUrl(Uri(scheme: 'tel', path: number)),
+          child: Text('$label\n$number', textAlign: TextAlign.center),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: LuxoraColors.error.withOpacity(0.15),
-                  border: Border.all(
-                    color: LuxoraColors.error.withOpacity(0.4),
-                    width: 1,
-                  ),
-                ),
-                child: const Icon(
-                  Icons.check_rounded,
-                  size: 32,
-                  color: LuxoraColors.error,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                l10n.safetyAlertSent,
-                style: LuxoraTextStyles.titleLarge,
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(
-                  onPressed: () {
-                    ref.read(sosProvider.notifier).reset();
-                    Navigator.of(context).pop();
-                  },
-                  child: Text(
-                    l10n.commonClose,
-                    style: LuxoraTextStyles.labelLarge.copyWith(
-                      color: LuxoraColors.champagne,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _contact['name'] as String?;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Urgence')),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.all(24), children: [
+          SizedBox(
+            height: 140,
+            child: ElevatedButton(
+              onPressed: () => setState(() => _status = 'Maintenez le bouton pour alerter.'),
+              onLongPress: _alert,
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+              child: const Text('SOS\nMaintenir', textAlign: TextAlign.center, style: TextStyle(fontSize: 28)),
+            ),
           ),
-        ),
+          const SizedBox(height: 16),
+          Text(_status, textAlign: TextAlign.center),
+          ListTile(
+            title: Text(name ?? 'Ajouter une personne de confiance'),
+            subtitle: Text((_contact['phone'] as String?) ?? ''),
+            trailing: const Icon(Icons.edit),
+            onTap: _edit,
+          ),
+          const SizedBox(height: 16),
+          Row(children: [
+            _call('Police', '170'),
+            const SizedBox(width: 8),
+            _call('Pompiers', '180'),
+            const SizedBox(width: 8),
+            _call('SAMU', '185'),
+          ]),
+        ]),
       ),
     );
   }

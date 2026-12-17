@@ -125,6 +125,8 @@ class ActiveRideRepository {
         'waitingEndedAt': FieldValue.serverTimestamp(),
       if (status == ActiveRideStatus.arrived)
         'arrivedAt': FieldValue.serverTimestamp(),
+      if (status == ActiveRideStatus.arrived)
+        'waitingStartedAt': FieldValue.serverTimestamp(),
     });
   }
 

@@ -1,3 +1,5 @@
+import '../../../driver_auth/domain/entities/driver_document.dart';
+import '../../../driver_auth/presentation/providers/driver_kyc_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +16,7 @@ class DriverDocumentsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(driverProfileProvider);
+    final kyc = ref.watch(driverKycProvider);
 
     return LuxoraScaffold(
       scrollable: false,
@@ -72,35 +75,15 @@ class DriverDocumentsPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  const DocumentTile(
-                    icon: Icons.drive_eta_outlined,
-                    title: 'Permis de conduire',
-                    isUploaded: true,
-                  ),
+                  DocumentTile(icon: Icons.drive_eta_outlined, title: 'Permis de conduire', isUploaded: kyc.hasDocument(DriverDocumentType.license)),
                   const SizedBox(height: 8),
-                  const DocumentTile(
-                    icon: Icons.description_outlined,
-                    title: 'Carte grise',
-                    isUploaded: true,
-                  ),
+                  DocumentTile(icon: Icons.description_outlined, title: 'Carte grise', isUploaded: kyc.hasDocument(DriverDocumentType.registration)),
                   const SizedBox(height: 8),
-                  const DocumentTile(
-                    icon: Icons.shield_outlined,
-                    title: 'Assurance véhicule',
-                    isUploaded: true,
-                  ),
+                  DocumentTile(icon: Icons.shield_outlined, title: 'Assurance véhicule', isUploaded: kyc.hasDocument(DriverDocumentType.insurance)),
                   const SizedBox(height: 8),
-                  const DocumentTile(
-                    icon: Icons.face_outlined,
-                    title: 'Photo de profil',
-                    isUploaded: true,
-                  ),
+                  DocumentTile(icon: Icons.face_outlined, title: 'Photo de profil', isUploaded: kyc.hasDocument(DriverDocumentType.profilePhoto)),
                   const SizedBox(height: 8),
-                  const DocumentTile(
-                    icon: Icons.directions_car_outlined,
-                    title: 'Photo du véhicule',
-                    isUploaded: true,
-                  ),
+                  DocumentTile(icon: Icons.directions_car_outlined, title: 'Photo du véhicule', isUploaded: kyc.hasDocument(DriverDocumentType.vehiclePhoto)),
 
                   const SizedBox(height: LuxoraSpacing.xl),
 

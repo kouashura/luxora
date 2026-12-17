@@ -160,6 +160,7 @@ class DriverSignupNotifier extends StateNotifier<DriverSignupState> {
     required String fullName,
     required String vehicleModel,
     required String vehiclePlate,
+    required String phoneNumber,
   }) async {
     state = state.copyWith(isLoading: true, clearError: true);
 
@@ -183,6 +184,7 @@ class DriverSignupNotifier extends StateNotifier<DriverSignupState> {
         'fullName': fullName.trim(),
         'vehicleModel': vehicleModel.trim(),
         'vehiclePlate': vehiclePlate.trim(),
+        'phoneNumber': phoneNumber.trim(),
       }, SetOptions(merge: true));
 
       state = state.copyWith(

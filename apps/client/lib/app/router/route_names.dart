@@ -7,6 +7,7 @@ class RouteNames {
   static const String phoneEntry = '/login';
   static const String otpVerification = '/otp-verification';
   static const String kycVerification = '/kyc-verification';
+  static const String completeProfile = '/complete-profile';
 
   // ─── Shell ─────────────────────────────────────────────
   static const String home = '/';

@@ -70,10 +70,7 @@ class ProfileRepositoryFirestore {
         'users/$userId',
         {
           'uid': userId,
-          'phoneNumber': phoneNumber,
-          'firstName': 'Kouassi',
-          'lastName': 'Shura',
-          'email': 'kouassi@luxora.app',
+          if (phoneNumber.isNotEmpty) 'phoneNumber': phoneNumber,
           'memberTier': MemberTier.silver.name,
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),

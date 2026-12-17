@@ -1,3 +1,4 @@
+import 'core/firebase/push_token_sync.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'dart:async';
@@ -120,6 +121,7 @@ Future<void> bootstrap() async {
   // ─── FCM ─────────────────────────────────────────────────
   final messagingService = MessagingService();
   await messagingService.initialize();
+  startPushTokenSync('users');
 
   // ─── Notifications locales ───────────────────────────────
   await LocalNotificationService.instance.initialize();

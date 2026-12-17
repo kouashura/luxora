@@ -6,8 +6,8 @@ abstract final class AppConfig {
   static const String appTagline = 'Chauffeur privé & conciergerie de luxe';
 
   // ─── Contact ───────────────────────────────────────────
-  static const String supportEmail = 'support@luxora.app';
-  static const String supportPhone = '+225 07 00 00 00 00';
+  static const String supportEmail = 'contact@shurahr.com';
+  static const String supportPhone = '+225 07 11 95 85 28';
 
   // ─── URLs légales ──────────────────────────────────────
   static const String termsUrl = 'https://luxora.app/terms';

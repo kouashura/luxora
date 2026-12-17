@@ -1,3 +1,4 @@
+import 'core/firebase/push_token_sync.dart';
 import 'dart:developer' as dev;
 
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -97,6 +98,7 @@ Future<void> bootstrap() async {
     firebaseMessagingBackgroundHandler,
   );
   await MessagingService().initialize();
+  startPushTokenSync('drivers');
 
   // DI
   await di.init();

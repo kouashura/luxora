@@ -124,13 +124,7 @@ class DriverProfilePage extends ConsumerWidget {
                     onTap: () => context.go('/profile/notifications'),
                   ),
                   const SizedBox(height: 8),
-                  ProfileMenuItem(
-                    icon: Icons.language_rounded,
-                    label: 'Langue',
-                    subtitle: profile.languages.join(', '),
-                    onTap: () => context.go('/profile/language'),
-                  ),
-                  const SizedBox(height: 8),
+
                   ProfileMenuItem(
                     icon: Icons.schedule_rounded,
                     label: 'Planning',

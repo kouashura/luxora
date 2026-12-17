@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -65,13 +66,14 @@ class DriverPendingPage extends ConsumerWidget {
 
               const Spacer(),
 
-              LuxoraPrimaryButton(
-                label: 'Accéder à l\'app (démo)',
-                icon: Icons.arrow_forward_rounded,
-                onPressed: () => context.go(RouteNames.driverHome),
-              ),
-
-              const SizedBox(height: 12),
+              if (kDebugMode) ...[
+                LuxoraPrimaryButton(
+                  label: 'Accéder à l\'app (démo)',
+                  icon: Icons.arrow_forward_rounded,
+                  onPressed: () => context.go(RouteNames.driverHome),
+                ),
+                const SizedBox(height: 12),
+              ],
 
               LuxoraGhostButton(
                 label: 'Modifier ma candidature',

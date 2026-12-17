@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../profile/presentation/providers/profile_provider.dart';
 
 class RecentDestination {
   const RecentDestination({
@@ -40,7 +43,10 @@ String resolveGreeting(AppLocalizations l10n, GreetingKey key) {
   }
 }
 
-final userNameProvider = Provider<String>((ref) => 'M. Kouassi');
+final userNameProvider = Provider<String>((ref) {
+  final first = (ref.watch(profileProvider).firstName ?? '').trim();
+  return first.isEmpty ? 'Client' : first;
+});
 
 final userInitialsProvider = Provider<String>((ref) {
   final name = ref.watch(userNameProvider);
@@ -55,29 +61,93 @@ final userInitialsProvider = Provider<String>((ref) {
   return (parts.first[0] + parts.last[0]).toUpperCase();
 });
 
-/// Destinations récentes — lieux d'Abidjan.
-final recentDestinationsProvider = Provider<List<RecentDestination>>((ref) {
-  return const [
-    RecentDestination(
-      label: 'Plateau',
-      address: 'Centre des affaires, Abidjan',
-      relativeTime: 'Il y a 3 jours',
-      priceLabel: '4 500 FCFA',
-      icon: Icons.location_city_outlined,
-    ),
-    RecentDestination(
-      label: 'Aéroport FHB',
-      address: 'Félix Houphouët-Boigny, Port-Bouët',
-      relativeTime: 'Il y a 1 semaine',
-      priceLabel: '12 000 FCFA',
-      icon: Icons.flight_takeoff_outlined,
-    ),
-    RecentDestination(
-      label: 'Sofitel Ivoire',
-      address: 'Boulevard Hassan II, Cocody',
-      relativeTime: 'Il y a 2 semaines',
-      priceLabel: '3 800 FCFA',
-      icon: Icons.hotel_outlined,
-    ),
-  ];
+/// Destinations récentes : vraies courses terminées du client connecté.
+final recentDestinationsProvider =
+    FutureProvider.autoDispose<List<RecentDestination>>((ref) async {
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  if (uid == null) return const [];
+  final snap = await FirebaseFirestore.instance
+      .collection('bookings')
+      .where('clientId', isEqualTo: uid)
+      .limit(100)
+      .get();
+
+  final rows = <Map<String, dynamic>>[];
+  for (final doc in snap.docs) {
+    final d = doc.data();
+    if (d['status'] != 'completed') continue;
+    final full =
+        ((d['destinationAddress'] ?? d['destination']) ?? '').toString().trim();
+    if (full.isEmpty) continue;
+    rows.add({'full': full, 'when': _bookingTime(d), 'price': _bookingPrice(d)});
+  }
+  rows.sort((a, b) {
+    final x = a['when'] as DateTime?;
+    final y = b['when'] as DateTime?;
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;
+    if (y == null) return -1;
+    return y.compareTo(x);
+  });
+
+  final seen = <String>{};
+  final out = <RecentDestination>[];
+  for (final r in rows) {
+    final full = r['full'] as String;
+    if (!seen.add(full.toLowerCase())) continue;
+    final short = full.split(',').first.trim();
+    final price = r['price'] as num?;
+    out.add(RecentDestination(
+      label: short.length >= 3 ? short : full,
+      address: full,
+      relativeTime: _ago(r['when'] as DateTime?),
+      priceLabel: price == null ? 'Course terminée' : _fcfa(price),
+      icon: Icons.place_outlined,
+    ));
+    if (out.length >= 30) break;
+  }
+  return out;
 });
+
+DateTime? _bookingTime(Map<String, dynamic> d) {
+  for (final k in ['createdAt', 'requestedAt', 'completedAt', 'updatedAt']) {
+    final v = d[k];
+    if (v is Timestamp) return v.toDate();
+    if (v is String) {
+      final t = DateTime.tryParse(v);
+      if (t != null) return t;
+    }
+  }
+  return null;
+}
+
+num? _bookingPrice(Map<String, dynamic> d) {
+  for (final k in ['finalPrice', 'finalFare', 'fare', 'price', 'estimatedPrice']) {
+    final v = d[k];
+    if (v is num && v > 0) return v;
+  }
+  return null;
+}
+
+String _fcfa(num n) {
+  final s = n.round().toString();
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(' ');
+    b.write(s[i]);
+  }
+  return '$b FCFA';
+}
+
+String _ago(DateTime? t) {
+  if (t == null) return 'Récemment';
+  final d = DateTime.now().difference(t);
+  if (d.inMinutes < 60) return 'Il y a ${d.inMinutes < 1 ? 1 : d.inMinutes} min';
+  if (d.inHours < 24) return 'Il y a ${d.inHours} h';
+  if (d.inDays < 7) return 'Il y a ${d.inDays} jour${d.inDays > 1 ? 's' : ''}';
+  if (d.inDays < 30) {
+    final w = d.inDays ~/ 7;
+    return 'Il y a $w semaine${w > 1 ? 's' : ''}';
+  }
+  return 'Il y a ${d.inDays ~/ 30} mois';
+}

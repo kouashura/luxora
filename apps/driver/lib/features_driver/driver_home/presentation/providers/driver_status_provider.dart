@@ -1,3 +1,4 @@
+import 'package:luxora_driver/features_driver/active_ride/domain/offline_rules.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -184,13 +185,69 @@ class DriverStatusNotifier extends StateNotifier<DriverStatusState> {
     }
   }
 
+  /// Hors ligne = toute course active ou réservée est annulée (obligatoire).
+  /// Si l'annulation échoue, l'exception empêche le passage hors ligne.
+  Future<void> _cancelActiveRides(String uid) async {
+    final db = _ref.read(firebaseFirestoreDriverProvider);
+    final snap = await db
+        .collection('bookings')
+        .where('driverId', isEqualTo: uid)
+        .where('status', whereIn: kOfflineReleaseStatuses)
+        .get();
+    if (snap.docs.isEmpty) return;
+    final batch = db.batch();
+    for (final doc in snap.docs) {
+      batch.update(doc.reference, {
+        'status': 'pending',
+        'declinedBy': FieldValue.arrayUnion([doc.data()['driverId']]),
+        'lastDriverCancelReason': 'driver_offline',
+        'lastDriverCancelledAt': FieldValue.serverTimestamp(),
+        'driverId': FieldValue.delete(),
+        'driverName': FieldValue.delete(),
+        'driverPhone': FieldValue.delete(),
+        'driverVehicle': FieldValue.delete(),
+        'driverPlate': FieldValue.delete(),
+        'driverRating': FieldValue.delete(),
+        'driverLocation': FieldValue.delete(),
+        'driverLocationUpdatedAt': FieldValue.delete(),
+        'acceptedAt': FieldValue.delete(),
+        'arrivedAt': FieldValue.delete(),
+      });
+    }
+    await batch.commit();
+  }
+
+  Future<bool> _hasPassengerOnBoard(String uid) async {
+    try {
+      final r = await _ref
+          .read(firebaseFirestoreDriverProvider)
+          .collection('bookings')
+          .where('driverId', isEqualTo: uid)
+          .where('status', isEqualTo: 'in_progress')
+          .limit(1)
+          .get();
+      return r.docs.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> goOffline() async {
     final uid = _uid;
     if (uid == null) return;
 
     state = state.copyWith(isLoading: true, clearError: true);
 
+    if (await _hasPassengerOnBoard(uid)) {
+      state = state.copyWith(
+        isLoading: false,
+        error: 'Un client est à bord : terminez la course avant de passer hors ligne.',
+      );
+      return;
+    }
+
     try {
+      await _cancelActiveRides(uid);
       _ref.read(driverLocationServiceProvider).stopTracking();
       _heartbeat?.cancel();
 

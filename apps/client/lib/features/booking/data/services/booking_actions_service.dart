@@ -74,7 +74,6 @@ class BookingActionsService {
   Future<void> startWaiting(String bookingId) async {
     try {
       await _firestore.collection('bookings').doc(bookingId).update({
-        'waitingStartedAt': FieldValue.serverTimestamp(),
         'status': 'waiting',
         'updatedAt': FieldValue.serverTimestamp(),
       });

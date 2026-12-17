@@ -1,3 +1,4 @@
+import '../../../booking/presentation/widgets/client_contact.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -54,9 +55,14 @@ class ProfilePage extends ConsumerWidget {
                     style: LuxoraTextStyles.titleLarge,
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    profile.phoneNumber,
-                    style: LuxoraTextStyles.bodySmall,
+                  GestureDetector(
+                    onTap: () => editClientContact(context),
+                    child: Text(
+                      profile.phoneNumber.isEmpty
+                          ? 'Ajouter mon numéro'
+                          : profile.phoneNumber,
+                      style: LuxoraTextStyles.bodySmall,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   GestureDetector(

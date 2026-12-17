@@ -15,6 +15,7 @@ enum DriverDocumentType {
       this == license ||
       this == registration ||
       this == insurance ||
+      this == profilePhoto ||
       this == vehiclePhoto;
 }
 

@@ -1,3 +1,4 @@
+import '../widgets/ride_contact.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
 import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../design_system/layouts/luxora_scaffold.dart';
 import '../../data/services/booking_actions_provider.dart';
+import '../../data/services/ride_share_service.dart';
 import '../providers/booking_provider.dart';
 import '../providers/destination_provider.dart';
 import '../providers/tracking_provider.dart';
@@ -252,9 +254,26 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                     plate: tracking?.driverPlate,
                   ),
 
+                  if (tracking?.driverName != null &&
+                      const [
+                        'accepted',
+                        'driver_arriving',
+                        'arrived',
+                        'waiting',
+                        'in_progress',
+                      ].contains(status) &&
+                      ref.read(bookingProvider).bookingId != null) ...[
+                    const SizedBox(height: LuxoraSpacing.md),
+                    RideContactBar(
+                      bookingId: ref.read(bookingProvider).bookingId!,
+                      role: 'client',
+                      otherName: tracking?.driverName,
+                      otherPhone: tracking?.driverPhone,
+                    ),
+                  ],
+
                   // ─── Chrono d'attente ────────────────
-                  if (status == 'waiting' ||
-                      (status == 'arrived' && _isWaiting)) ...[
+                  if (status == 'waiting' || status == 'arrived') ...[
                     const SizedBox(height: LuxoraSpacing.lg),
                     _WaitingTimer(
                       startedAt: tracking?.waitingStartedAt,
@@ -335,7 +354,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   if (status == 'arrived' && !_isWaiting) ...[
                     const SizedBox(height: 12),
                     LuxoraPrimaryButton(
-                      label: 'OK, je suis là',
+                      label: 'OK, j’arrive',
                       icon: Icons.check_circle_rounded,
                       onPressed: _handleWaitingClick,
                     ),
@@ -785,7 +804,7 @@ class _DriverMarkerState extends State<DriverMarker>
 }
 
 // ─── Bannière statut ──────────────────────────────────────
-class _StatusBanner extends StatelessWidget {
+class _StatusBanner extends ConsumerWidget {
   const _StatusBanner({
     required this.status,
     required this.route,
@@ -797,7 +816,7 @@ class _StatusBanner extends StatelessWidget {
   final bool isLoading;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final (label, color) = _labelAndColor();
 
     return Container(
@@ -868,6 +887,28 @@ class _StatusBanner extends StatelessWidget {
                 strokeWidth: 1.5,
                 color: LuxoraColors.champagne,
               ),
+            ),
+          if (const {
+            'accepted',
+            'driver_arriving',
+            'arrived',
+            'waiting',
+            'in_progress',
+          }.contains(status))
+            IconButton(
+              tooltip: 'Partager ma course',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.share_rounded,
+                  size: 20, color: LuxoraColors.champagne),
+              onPressed: () {
+                final id = ref.read(bookingProvider).bookingId;
+                if (id == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Course introuvable. Réessayez.')));
+                  return;
+                }
+                shareRide(context, id);
+              },
             ),
         ],
       ),

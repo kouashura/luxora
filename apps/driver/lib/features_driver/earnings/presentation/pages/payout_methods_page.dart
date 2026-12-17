@@ -135,7 +135,7 @@ class _PayoutMethodsPageState
                 keyboardType: TextInputType.phone,
                 style: const TextStyle(color: LuxoraColors.textPrimary),
                 decoration: const InputDecoration(
-                  hintText: '+225 07 00 00 00 00',
+                  hintText: '+225 07 11 95 85 28',
                   border: InputBorder.none,
                 ),
               ),

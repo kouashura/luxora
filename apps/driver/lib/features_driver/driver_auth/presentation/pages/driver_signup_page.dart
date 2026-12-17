@@ -22,6 +22,7 @@ class _DriverSignupPageState extends ConsumerState<DriverSignupPage> {
   final _nameController = TextEditingController();
   final _vehicleController = TextEditingController();
   final _plateController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -29,7 +30,14 @@ class _DriverSignupPageState extends ConsumerState<DriverSignupPage> {
     _nameController.dispose();
     _vehicleController.dispose();
     _plateController.dispose();
+    _phoneController.dispose();
     super.dispose();
+  }
+
+  String _phoneDigits(String v) {
+    var d = v.replaceAll(RegExp(r'\D'), '');
+    if (d.length == 13 && d.startsWith('225')) d = d.substring(3);
+    return d;
   }
 
   Future<void> _submit() async {
@@ -39,6 +47,7 @@ class _DriverSignupPageState extends ConsumerState<DriverSignupPage> {
           fullName: _nameController.text.trim(),
           vehicleModel: _vehicleController.text.trim(),
           vehiclePlate: _plateController.text.trim(),
+          phoneNumber: '+225${_phoneDigits(_phoneController.text)}',
         );
 
     if (!mounted) return;
@@ -94,6 +103,19 @@ class _DriverSignupPageState extends ConsumerState<DriverSignupPage> {
                 prefixIcon: Icons.person_outline_rounded,
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'Nom requis' : null,
+              ),
+
+              const SizedBox(height: LuxoraSpacing.lg),
+
+              LuxoraTextField(
+                controller: _phoneController,
+                label: 'Téléphone',
+                hint: '07 00 00 00 00',
+                prefixIcon: Icons.phone_outlined,
+                keyboardType: TextInputType.phone,
+                validator: (v) => _phoneDigits(v ?? '').length == 10
+                    ? null
+                    : 'Numéro à 10 chiffres requis',
               ),
 
               const SizedBox(height: LuxoraSpacing.lg),

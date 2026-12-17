@@ -1,3 +1,4 @@
+import 'package:luxora_driver/features_driver/driver_profile/presentation/providers/driver_profile_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:luxora_driver/features_driver/wallet/presentation/widgets/low_balance_banner.dart';
 import '../../../driver_profile/presentation/widgets/profile_incomplete_banner.dart';
@@ -88,7 +89,7 @@ class DriverHomePage extends ConsumerWidget {
               const SizedBox(height: 24),
 
               Text(
-                'Bonjour,\nKouassi.',
+                'Bonjour,\n${ref.watch(driverProfileProvider).valueOrNull?.firstName ?? 'Chauffeur'}.',
                 style: LuxoraTextStyles.displayMedium.copyWith(fontSize: 28),
               ),
 

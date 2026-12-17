@@ -85,6 +85,15 @@ class DriverKycNotifier extends StateNotifier<DriverKycState> {
   final DriverKycRepository _repo;
   final ImagePicker _picker;
 
+  /// Recharge les documents déjà téléversés (réouverture de l'app).
+  Future<void> load() async {
+    try {
+      final docs = await _repo.fetch();
+      if (!mounted) return;
+      state = state.copyWith(documents: docs);
+    } catch (_) {}
+  }
+
   Future<void> pickAndUpload(DriverDocumentType type) async {
     try {
       final source = (type == DriverDocumentType.profilePhoto ||
@@ -155,7 +164,7 @@ class DriverKycNotifier extends StateNotifier<DriverKycState> {
   Future<bool> submit() async {
     if (!state.isComplete) {
       state = state.copyWith(
-        error: 'Veuillez fournir le permis, la carte grise et l\'assurance.',
+        error: 'Veuillez fournir tous les documents requis.',
       );
       return false;
     }
@@ -185,10 +194,12 @@ final imagePickerDriverProvider = Provider<ImagePicker>((ref) {
   return ImagePicker();
 });
 
-final driverKycProvider =
-    StateNotifierProvider<DriverKycNotifier, DriverKycState>((ref) {
-  return DriverKycNotifier(
+final driverKycProvider = StateNotifierProvider.autoDispose<
+    DriverKycNotifier, DriverKycState>((ref) {
+  final n = DriverKycNotifier(
     ref.watch(driverKycRepositoryProvider),
     ref.watch(imagePickerDriverProvider),
   );
+  n.load();
+  return n;
 });

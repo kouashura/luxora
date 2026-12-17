@@ -1,3 +1,4 @@
+import '../widgets/ride_contact.dart';
 import '../widgets/chain_offer_banner.dart';
 import 'dart:async';
 
@@ -97,11 +98,13 @@ class _ActiveRidePageState extends ConsumerState<ActiveRidePage> {
 
     return LuxoraScaffold(
       scrollable: false,
-      appBar: const LuxoraAppBar(
-        forceBackButton: true,
-        overline: 'COURSE EN COURS',
-        title: 'Navigation',
-      ),
+      appBar: rideAsync.valueOrNull?.pickupLatLng != null
+          ? null
+          : const LuxoraAppBar(
+              forceBackButton: true,
+              overline: 'COURSE EN COURS',
+              title: 'Navigation',
+            ),
       body: rideAsync.when(
         loading: () => const Center(
           child: CircularProgressIndicator(
@@ -166,9 +169,17 @@ class _ActiveRidePageState extends ConsumerState<ActiveRidePage> {
                 const SizedBox(height: 16),
                 ChainOfferListener(ride: ride),
                   ActiveRideCard(ride: ride),
+                  const SizedBox(height: 12),
+                  RideContactBar(
+                    bookingId: ride.bookingId,
+                    role: 'driver',
+                    otherName: ride.clientName,
+                    otherPhone: ride.clientPhone,
+                  ),
 
                 // ─── Chrono d'attente (si client a confirmé) ───
-                if (ride.status == ActiveRideStatus.waiting &&
+                if ((ride.status == ActiveRideStatus.arrived ||
+                        ride.status == ActiveRideStatus.waiting) &&
                     ride.waitingStartedAt != null) ...[
                   const SizedBox(height: LuxoraSpacing.lg),
                   _WaitingTimer(startedAt: ride.waitingStartedAt!),
@@ -465,6 +476,7 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
   }
 
   String _fedKey = '';
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -552,7 +564,25 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
     final follow = ride.status == ActiveRideStatus.driverArriving ||
         ride.status == ActiveRideStatus.inProgress;
 
-    return Stack(
+    final atPickup = ride.status == ActiveRideStatus.arrived ||
+        ride.status == ActiveRideStatus.waiting;
+    final inTrip = ride.status == ActiveRideStatus.inProgress;
+    final routing = toPickup || inTrip;
+    final target =
+        (toPickup || atPickup) ? ride.pickupAddress : ride.destinationAddress;
+    final loadingRoute = (nav?.loading ?? false) && _lastRoute.isEmpty;
+    final durationText = (nav?.route != null ? nav!.durationText : null) ??
+        (!toPickup && ride.durationMin != null ? '${ride.durationMin} min' : null);
+    final distanceText = (nav?.route != null ? nav!.distanceText : null) ??
+        (!toPickup && ride.distanceKm != null
+            ? '${ride.distanceKm!.toStringAsFixed(1)} km'
+            : null);
+    final etaText =
+        nav?.route == null ? null : _etaOf(nav!.remainingSeconds);
+
+    return PopScope(
+      canPop: false,
+      child: Stack(
       children: [
         Positioned.fill(
           child: RideRouteMap(
@@ -565,102 +595,25 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
             followDriver: follow,
             heading: nav?.bearing,
             showDriverMarker: true,
-            bottomPadding: ride.status == ActiveRideStatus.inProgress ? 110 : (toPickup ? 170 : 300),
-            topPadding: ride.status == ActiveRideStatus.inProgress ? 80 : 190,
-          ),
-        ),
-        if (ride.status == ActiveRideStatus.inProgress && nav != null)
-          Positioned(
-            top: 12,
-            left: 16,
-            right: 72,
-            child: SafeArea(child: NavBanner(nav: nav)),
-          ),
-        if (ride.status == ActiveRideStatus.inProgress)
-          Positioned(
-            top: 104,
-            left: 16,
-            child: SafeArea(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: LuxoraColors.obsidian.withOpacity(0.92),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: LuxoraColors.champagne.withOpacity(0.5)),
-                ),
-                child: Text(
-                  '${nav?.route != null ? nav!.durationText : '--'}  ·  ${nav?.route != null ? nav!.distanceText : '--'}',
-                  style: LuxoraTextStyles.labelLarge.copyWith(fontSize: 14),
-                ),
-              ),
-            ),
-          ),
-        if (ride.status != ActiveRideStatus.inProgress)
-        Positioned(
-          top: 12,
-          left: 16,
-          right: 72,
-          child: _RouteInfoCard(
-            ride: ride,
-            toPickup: toPickup,
-            loading: (nav?.loading ?? false) && _lastRoute.isEmpty,
-            etaText: nav?.route == null ? null : _etaOf(nav!.remainingSeconds),
-            distanceText: (nav?.route != null ? nav!.distanceText : null) ??
-                (!toPickup && ride.distanceKm != null
-                    ? '${ride.distanceKm!.toStringAsFixed(1)} km'
-                    : null),
-            durationText: (nav?.route != null ? nav!.durationText : null) ??
-                (!toPickup && ride.durationMin != null
-                    ? '${ride.durationMin} min'
-                    : null),
+            bottomPadding: 170,
+            topPadding: 100,
           ),
         ),
         Positioned(
-          top: 200,
-          left: 16,
-          child: FloatingActionButton.small(
-            heroTag: null,
-            tooltip: _voice ? 'Couper la voix' : 'Activer la voix',
-            backgroundColor: LuxoraColors.obsidian,
-            foregroundColor: LuxoraColors.champagne,
-            shape: const CircleBorder(
-              side: BorderSide(color: LuxoraColors.champagne),
-            ),
-            onPressed: () {
-              setState(() => _voice = !_voice);
-              if (!_voice) _tts.stop();
-            },
-            child: Icon(
-                _voice ? Icons.volume_up_rounded : Icons.volume_off_rounded),
-          ),
-        ),
-        Positioned(
-          left: 16,
-          right: 16,
-          bottom: 16,
+          top: 0,
+          left: 12,
+          right: 12,
           child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (ride.status == ActiveRideStatus.waiting &&
-                    ride.waitingStartedAt != null) ...[
-                  _WaitingTimer(startedAt: ride.waitingStartedAt!),
-                  const SizedBox(height: 8),
-                ],
-                if (ride.status == ActiveRideStatus.arrived) ...[
-                  const _ClientArrivedBanner(),
-                  const SizedBox(height: 8),
-                ],
-                if (toPickup || ride.status == ActiveRideStatus.inProgress) ...[
-                  if (ride.status == ActiveRideStatus.inProgress)
-                    PauseBanner(bookingId: ride.bookingId),
-                  if (_offRoute &&
-                      ride.status == ActiveRideStatus.inProgress &&
-                      to != null) ...[
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (turn != null && routing)
+                    _ManeuverCard(step: turn, meters: turnMeters),
+                  if (_offRoute && inTrip && to != null) ...[
+                    const SizedBox(height: 8),
                     _OffRouteBanner(
                       onKeep: () {
                         _offDetector.snooze();
@@ -668,47 +621,418 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
                       },
                       onRecalculate: () => _recalculate(driverNow, to),
                     ),
-                    const SizedBox(height: 8),
                   ],
-                  if (turn != null) ...[
-                    _TurnBanner(step: turn, meters: turnMeters),
-                    const SizedBox(height: 8),
-                  ],
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (to != null) ...[
-                        _ExternalNavButton(target: to),
-                        const SizedBox(width: 12),
-                      ],
-                      if (toPickup) ...[
-                        CancelRideButton(
-                          bookingId: ride.bookingId,
-                          compact: true,
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: _FloatingRideAction(ride: ride),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 12,
+          top: MediaQuery.of(context).size.height * 0.38,
+          child: Column(
+            children: [
+              _GlassRoundButton(
+                icon: _voice
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
+                onPressed: () {
+                  setState(() => _voice = !_voice);
+                  if (!_voice) _tts.stop();
+                },
+              ),
+              if (to != null) ...[
+                const SizedBox(height: 10),
+                _ExternalNavButton(target: to),
+              ],
+            ],
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _sheet(
+            context,
+            ride,
+            toPickup: toPickup,
+            atPickup: atPickup,
+            inTrip: inTrip,
+            routing: routing,
+            target: target,
+            loadingRoute: loadingRoute,
+            durationText: durationText,
+            distanceText: distanceText,
+            etaText: etaText,
+          ),
+        ),
+      ],
+    ));
+  }
+
+  Widget _sheet(
+    BuildContext context,
+    ActiveRide ride, {
+    required bool toPickup,
+    required bool atPickup,
+    required bool inTrip,
+    required bool routing,
+    required String target,
+    required bool loadingRoute,
+    String? durationText,
+    String? distanceText,
+    String? etaText,
+  }) {
+    final title = toPickup
+        ? 'Vers le client'
+        : (inTrip ? 'Vers la destination' : 'Au départ');
+    final subtitle = routing
+        ? [distanceText, if (etaText != null) 'Arrivée $etaText']
+            .whereType<String>()
+            .join('  ·  ')
+        : target;
+    final cancellable = toPickup || atPickup;
+    void toggle() => setState(() => _expanded = !_expanded);
+
+    return GestureDetector(
+      onVerticalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v < -150 && !_expanded) setState(() => _expanded = true);
+        if (v > 150 && _expanded) setState(() => _expanded = false);
+      },
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+        decoration: BoxDecoration(
+          color: LuxoraColors.obsidian.withOpacity(0.97),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+          border: Border(
+            top: BorderSide(color: LuxoraColors.champagne.withOpacity(0.35)),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.5),
+              blurRadius: 24,
+              offset: const Offset(0, -6),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: toggle,
+                  child: Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      margin: const EdgeInsets.only(top: 2, bottom: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
+                if ((ride.status == ActiveRideStatus.arrived ||
+                        ride.status == ActiveRideStatus.waiting) &&
+                    ride.waitingStartedAt != null) ...[
+                  _WaitingTimer(startedAt: ride.waitingStartedAt!),
+                  const SizedBox(height: 8),
+                ],
+                if (inTrip) ...[
+                  PauseBanner(bookingId: ride.bookingId),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            routing
+                                ? (loadingRoute ? '…' : (durationText ?? '--'))
+                                : (ride.clientName ?? 'Client'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: LuxoraTextStyles.labelLarge.copyWith(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            ride.status == ActiveRideStatus.arrived
+                                ? 'En attente du client…'
+                                : '$title · $subtitle',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: LuxoraTextStyles.bodySmall.copyWith(
+                              fontSize: 12.5,
+                              color: LuxoraColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!inTrip) ...[
+                    _SheetIcon(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RideChatPage(
+                            bookingId: ride.bookingId,
+                            role: 'driver',
+                            title: ride.clientName ?? 'Client',
+                          ),
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    _SheetIcon(
+                      icon: Icons.call_outlined,
+                      onTap: () => _dial(context, ride.clientPhone),
+                    ),
+                    const SizedBox(width: 8),
                     ],
-                  ),
-                ] else ...[
-                  ActiveRideCard(ride: ride),
-                  const SizedBox(height: 12),
+                    _SheetIcon(
+                      icon: _expanded
+                          ? Icons.keyboard_arrow_down_rounded
+                          : Icons.keyboard_arrow_up_rounded,
+                      onTap: toggle,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (routing)
+                  _FloatingRideAction(ride: ride)
+                else
                   RideActionsBar(ride: ride),
-                  if (ride.status == ActiveRideStatus.arrived ||
-                      ride.status == ActiveRideStatus.waiting)
-                    CancelRideButton(bookingId: ride.bookingId),
-                ],
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: !_expanded
+                      ? const SizedBox(width: double.infinity)
+                      : ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: MediaQuery.of(context).size.height * 0.4,
+                          ),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const SizedBox(height: 14),
+                                Container(height: 1, color: Colors.white12),
+                                const SizedBox(height: 12),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(Icons.place_outlined,
+                                        size: 18,
+                                        color: LuxoraColors.champagne),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        target,
+                                        maxLines: 3,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: LuxoraTextStyles.bodySmall
+                                            .copyWith(fontSize: 13),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                RideContactBar(
+                                  bookingId: ride.bookingId,
+                                  role: 'driver',
+                                  otherName: ride.clientName,
+                                  otherPhone: ride.clientPhone,
+                                ),
+                                if (!routing) ...[
+                                  const SizedBox(height: 12),
+                                  ActiveRideCard(ride: ride),
+                                ],
+                                if (cancellable) ...[
+                                  const SizedBox(height: 12),
+                                  CancelRideButton(bookingId: ride.bookingId),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                ),
               ],
             ),
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+Future<void> _dial(BuildContext context, String? phone) async {
+  final p = (phone ?? '').trim();
+  if (p.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Numéro du client indisponible.')),
+    );
+    return;
+  }
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri(scheme: 'tel', path: p));
+  } catch (_) {}
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("Impossible d'ouvrir le composeur.")),
+    );
+  }
+}
+
+class _GlassRoundButton extends StatelessWidget {
+  const _GlassRoundButton({required this.icon, required this.onPressed});
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: LuxoraColors.obsidian.withOpacity(0.93),
+      elevation: 4,
+      shadowColor: Colors.black,
+      shape: CircleBorder(
+        side: BorderSide(color: LuxoraColors.champagne.withOpacity(0.45)),
+      ),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onPressed,
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Icon(icon, size: 21, color: LuxoraColors.champagne),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetIcon extends StatelessWidget {
+  const _SheetIcon({required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white10,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Icon(icon, size: 21, color: LuxoraColors.champagne),
+        ),
+      ),
+    );
+  }
+}
+
+class _ManeuverCard extends StatelessWidget {
+  const _ManeuverCard({required this.step, required this.meters});
+  final RouteStep step;
+  final double meters;
+
+  IconData get _icon {
+    if (step.type == 'recalc') return Icons.alt_route_rounded;
+    if (step.type == 'arrive') return Icons.flag_rounded;
+    switch (step.modifier) {
+      case 'left':
+      case 'sharp left':
+      case 'slight left':
+        return Icons.turn_left_rounded;
+      case 'right':
+      case 'sharp right':
+      case 'slight right':
+        return Icons.turn_right_rounded;
+      case 'uturn':
+        return Icons.u_turn_left_rounded;
+      default:
+        return Icons.straight_rounded;
+    }
+  }
+
+  String get _dist {
+    if (step.type == 'recalc') return 'Recalcul…';
+    if (meters < 25) return 'Maintenant';
+    if (meters < 1000) return 'Dans ${(meters / 10).round() * 10} m';
+    return 'Dans ${(meters / 1000).toStringAsFixed(1)} km';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+      decoration: BoxDecoration(
+        color: LuxoraColors.obsidian.withOpacity(0.93),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: LuxoraColors.champagne.withOpacity(0.35)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: LuxoraColors.champagne.withOpacity(0.14),
+            ),
+            child: Icon(_icon, size: 30, color: LuxoraColors.champagne),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _dist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: LuxoraTextStyles.labelLarge.copyWith(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  step.instruction,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: LuxoraTextStyles.bodySmall.copyWith(
+                    fontSize: 13,
+                    color: LuxoraColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -743,8 +1067,34 @@ class _FloatingRideAction extends ConsumerWidget {
     } else if (st == ActiveRideStatus.driverArriving) {
       label = 'Je suis arrivé';
       icon = Icons.location_on_rounded;
-      action = () => notifier.updateStatus(
-          bookingId: ride.bookingId, status: ActiveRideStatus.arrived);
+      action = () async {
+        final from = ride.driverLatLng;
+        final to = ride.pickupLatLng;
+        if (from != null && to != null) {
+          final m = const Distance().as(LengthUnit.Meter, from, to);
+          if (m > 200) {
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text('Êtes-vous bien arrivé ?'),
+                content: Text(
+                    'Vous êtes à ${m.round()} m du point de départ. L’attente du client va être comptée.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      child: const Text('Non')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: const Text('Oui, je suis arrivé')),
+                ],
+              ),
+            );
+            if (ok != true) return;
+          }
+        }
+        await notifier.updateStatus(
+            bookingId: ride.bookingId, status: ActiveRideStatus.arrived);
+      };
     } else {
       label = 'Je suis en route';
       icon = Icons.navigation_rounded;
@@ -753,35 +1103,43 @@ class _FloatingRideAction extends ConsumerWidget {
           status: ActiveRideStatus.driverArriving);
     }
 
-    final mainBtn = FloatingActionButton.extended(
-      heroTag: null,
-      backgroundColor: LuxoraColors.champagne,
-      foregroundColor: LuxoraColors.obsidian,
-      icon: loading
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(icon),
-      label: Flexible(
-        child: Text(
+    final mainBtn = SizedBox(
+      height: 54,
+      child: ElevatedButton.icon(
+        onPressed: loading ? null : () => action(),
+        icon: loading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Icon(icon),
+        label: Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.2,
+          ),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: LuxoraColors.champagne,
+          foregroundColor: LuxoraColors.obsidian,
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
       ),
-      onPressed: loading ? null : () => action(),
     );
     if (st != ActiveRideStatus.inProgress) return mainBtn;
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: MainAxisSize.max,
       children: [
         ChainOfferListener(ride: ride),
         PauseButton(bookingId: ride.bookingId),
         const SizedBox(width: 10),
-        Flexible(child: mainBtn),
+        Expanded(child: mainBtn),
       ],
     );
   }

@@ -15,6 +15,7 @@ import '../widgets/greeting_header.dart';
 import '../widgets/greeting_section.dart';
 import '../widgets/offers_section.dart';
 import '../widgets/recent_destinations.dart';
+import '../widgets/recent_destinations_actions.dart';
 import '../widgets/service_shortcuts.dart';
 
 class HomePage extends ConsumerWidget {
@@ -26,7 +27,10 @@ class HomePage extends ConsumerWidget {
     final greetingKey = ref.watch(greetingKeyProvider);
     final userName = ref.watch(userNameProvider);
     final initials = ref.watch(userInitialsProvider);
-    final recent = ref.watch(recentDestinationsProvider);
+    final recent = (ref.watch(recentDestinationsProvider).valueOrNull ??
+            const <RecentDestination>[])
+        .take(3)
+        .toList();
 
     return LuxoraScaffold(
         scrollable: false,
@@ -109,10 +113,13 @@ class HomePage extends ConsumerWidget {
                 _SectionTitle(
                   label: l10n.homeSectionRecent,
                   action: l10n.homeSeeAll,
-                  onAction: () {},
+                  onAction: () => showAllRecentDestinations(context, ref),
                 ),
                 const SizedBox(height: 16),
-                RecentDestinations(destinations: recent, onTap: (_) {}),
+                RecentDestinations(
+                  destinations: recent,
+                  onTap: (d) => useRecentDestination(context, ref, d),
+                ),
 
                 const SizedBox(height: LuxoraSpacing.sectionGap),
 

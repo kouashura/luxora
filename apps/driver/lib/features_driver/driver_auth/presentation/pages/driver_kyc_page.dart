@@ -100,7 +100,7 @@ class DriverKycPage extends ConsumerWidget {
             const SizedBox(height: LuxoraSpacing.lg),
 
             Text(
-              'OPTIONNELS',
+              'PHOTOS',
               style: LuxoraTextStyles.overline.copyWith(
                 fontSize: 10,
                 color: LuxoraColors.textSecondary,
@@ -114,7 +114,6 @@ class DriverKycPage extends ConsumerWidget {
               hasDocument: kyc.hasDocument(DriverDocumentType.profilePhoto),
               uploadProgress:
                   kyc.progressFor(DriverDocumentType.profilePhoto),
-              optional: true,
               onAdd: () => ref
                   .read(driverKycProvider.notifier)
                   .pickAndUpload(DriverDocumentType.profilePhoto),
@@ -129,7 +128,6 @@ class DriverKycPage extends ConsumerWidget {
               hasDocument: kyc.hasDocument(DriverDocumentType.vehiclePhoto),
               uploadProgress:
                   kyc.progressFor(DriverDocumentType.vehiclePhoto),
-              optional: true,
               onAdd: () => ref
                   .read(driverKycProvider.notifier)
                   .pickAndUpload(DriverDocumentType.vehiclePhoto),
@@ -145,6 +143,19 @@ class DriverKycPage extends ConsumerWidget {
                 kyc.error!,
                 style: LuxoraTextStyles.bodySmall.copyWith(
                   color: LuxoraColors.error,
+                  fontSize: 12,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            if (!kyc.isComplete) ...[
+              Text(
+                'Il reste ${DriverDocumentType.values.where((t) => t.isRequired && !kyc.hasDocument(t)).length} '
+                'document(s) à ajouter.',
+                style: LuxoraTextStyles.bodySmall.copyWith(
+                  color: LuxoraColors.champagne,
                   fontSize: 12,
                 ),
                 textAlign: TextAlign.center,

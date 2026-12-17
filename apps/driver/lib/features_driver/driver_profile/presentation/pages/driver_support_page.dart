@@ -63,15 +63,15 @@ class DriverSupportPage extends StatelessWidget {
             _ContactTile(
               icon: Icons.phone_outlined,
               label: 'Appeler le support',
-              subtitle: '+225 07 00 00 00 00',
-              onTap: () => _launch('tel:+2250700000000'),
+              subtitle: '+225 07 11 95 85 28',
+              onTap: () => _launch('tel:+2250711958528'),
             ),
             const SizedBox(height: 8),
             _ContactTile(
               icon: Icons.mail_outline_rounded,
               label: 'Email',
-              subtitle: 'support@luxora.app',
-              onTap: () => _launch('mailto:support@luxora.app'),
+              subtitle: 'contact@shurahr.com',
+              onTap: () => _launch('mailto:contact@shurahr.com'),
             ),
 
             const SizedBox(height: LuxoraSpacing.xl),

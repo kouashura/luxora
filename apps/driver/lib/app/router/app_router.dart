@@ -8,6 +8,9 @@ import '../../features_driver/bookings/presentation/pages/booking_detail_page.da
 import '../../features_driver/bookings/presentation/pages/driver_bookings_page.dart';
 import '../../features_driver/driver_auth/presentation/pages/driver_otp_page.dart';
 import '../../features_driver/driver_auth/presentation/pages/driver_kyc_page.dart';
+import '../../features_driver/driver_auth/presentation/pages/driver_disabled_page.dart';
+import '../../features_driver/driver_auth/presentation/pages/driver_onboarding_page.dart';
+import '../../features_driver/driver_auth/presentation/providers/driver_gate.dart';
 import '../../features_driver/driver_auth/presentation/pages/driver_pending_page.dart';
 import '../../features_driver/driver_auth/presentation/pages/driver_phone_page.dart';
 import '../../features_driver/driver_auth/presentation/pages/driver_welcome_page.dart';
@@ -33,21 +36,48 @@ import 'shell/driver_shell.dart';
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: RouteNames.welcome,
-    redirect: (context, state) async {
-      if (state.matchedLocation != RouteNames.welcome) return null;
-      final u = FirebaseAuth.instance.currentUser;
-      if (u == null || u.isAnonymous) return null;
-      try {
-        final d = await FirebaseFirestore.instance
-            .collection('drivers')
-            .doc(u.uid)
-            .get();
-        final kyc = d.data()?['kycStatus'] as String?;
-        if (kyc == 'approved') return RouteNames.driverHome;
-        if (kyc == 'pendingReview') return RouteNames.driverPending;
-        return RouteNames.driverKyc;
-      } catch (_) {
-        return null;
+    refreshListenable: _StageNotifier(ref),
+    redirect: (context, state) {
+      final stage = ref.read(driverStageProvider);
+      final loc = state.matchedLocation;
+      const entry = {
+        RouteNames.welcome,
+        RouteNames.phoneEntry,
+        RouteNames.otpVerification,
+        '/',
+      };
+      switch (stage) {
+        case DriverStage.unknown:
+          return null;
+        case DriverStage.signedOut:
+          return entry.contains(loc) ? null : RouteNames.welcome;
+        case DriverStage.disabled:
+          return loc == RouteNames.driverDisabled
+              ? null
+              : RouteNames.driverDisabled;
+        case DriverStage.onboarding:
+          return loc == RouteNames.driverOnboarding
+              ? null
+              : RouteNames.driverOnboarding;
+        case DriverStage.kyc:
+          return (loc == RouteNames.driverKyc ||
+                  loc == RouteNames.driverOnboarding)
+              ? null
+              : RouteNames.driverKyc;
+        case DriverStage.pending:
+          return (loc == RouteNames.driverPending ||
+                  loc == RouteNames.driverKyc ||
+                  loc == RouteNames.driverOnboarding)
+              ? null
+              : RouteNames.driverPending;
+        case DriverStage.approved:
+          const pre = {
+            ...entry,
+            RouteNames.driverKyc,
+            RouteNames.driverPending,
+            RouteNames.driverOnboarding,
+          };
+          return pre.contains(loc) ? RouteNames.driverHome : null;
       }
     },
     routes: [
@@ -79,6 +109,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: RouteNames.driverKyc,
         name: 'driverKyc',
         builder: (_, __) => const DriverKycPage(),
+      ),
+      GoRoute(
+        path: RouteNames.driverOnboarding,
+        name: 'driverOnboarding',
+        builder: (_, __) => const DriverOnboardingPage(),
+      ),
+      GoRoute(
+        path: RouteNames.driverDisabled,
+        name: 'driverDisabled',
+        builder: (_, __) => const DriverDisabledPage(),
       ),
       GoRoute(
         path: RouteNames.driverPending,
@@ -226,3 +266,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+class _StageNotifier extends ChangeNotifier {
+  _StageNotifier(Ref ref) {
+    ref.listen(driverStageProvider, (_, __) => notifyListeners());
+  }
+}

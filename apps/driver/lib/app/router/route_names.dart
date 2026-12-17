@@ -5,6 +5,8 @@ abstract final class RouteNames {
   static const String phoneEntry = '/auth/phone';
   static const String otpVerification = '/auth/otp';
   static const String driverKyc = '/auth/driver-kyc';
+  static const String driverDisabled = '/auth/disabled';
+  static const String driverOnboarding = '/auth/driver-onboarding';
   static const String driverPending = '/auth/pending';
   static const String kycVerification = '/auth/kyc'; // alias
 

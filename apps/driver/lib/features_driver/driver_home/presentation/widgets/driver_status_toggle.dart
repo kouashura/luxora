@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../providers/driver_status_provider.dart';
+import 'confirm_go_offline.dart';
 
 class DriverStatusToggle extends ConsumerWidget {
   const DriverStatusToggle({super.key});
@@ -86,7 +87,11 @@ class DriverStatusToggle extends ConsumerWidget {
             Switch(
               value: isOnline,
               onChanged: (_) {
-                ref.read(driverStatusProvider.notifier).toggle();
+                if (isOnline) {
+                  confirmAndGoOffline(context, ref);
+                } else {
+                  ref.read(driverStatusProvider.notifier).toggle();
+                }
               },
               activeColor: LuxoraColors.success,
             ),

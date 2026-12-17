@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../features_driver/active_ride/presentation/widgets/ride_return.dart';
 
 import '../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../design_system/foundations/typography/luxora_text_styles.dart';
@@ -17,10 +18,9 @@ class DriverShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: LuxoraColors.obsidian,
+    return RideReturnScaffold(
       body: child,
-      bottomNavigationBar: Container(
+      navBar: Container(
         decoration: const BoxDecoration(
           color: LuxoraColors.graphite,
           border: Border(
