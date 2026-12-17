@@ -32,7 +32,9 @@ export function mountSos(app, { admin, db, wa }) {
   route("post", "/sos/alert", async (uid, _req, res) => {
     const c = (await ref(uid).get()).data();
     const recent = (sent.get(uid) || []).filter((t) => Date.now() - t < 3600000);
-    const docs = (await db.collection("bookings").where("clientId", "==", uid).get()).docs;
+    const asClient = (await db.collection("bookings").where("clientId", "==", uid).get()).docs;
+    const asDriver = (await db.collection("bookings").where("driverId", "==", uid).get()).docs;
+    const docs = [...asClient, ...asDriver];
     const ride = docs.find((x) => x.data().driverId &&
       !["pending", "completed", "cancelled"].includes(x.data().status));
     let url = null, token = null;
@@ -42,7 +44,7 @@ export function mountSos(app, { admin, db, wa }) {
       const old = token ? await db.collection("shares").doc(token).get() : null;
       if (!old?.exists || old.data().revoked) {
         token = crypto.randomBytes(18).toString("base64url");
-        await db.collection("shares").doc(token).set({ bookingId: ride.id, clientId: uid,
+        await db.collection("shares").doc(token).set({ bookingId: ride.id, clientId: b.clientId,
           createdAt: admin.firestore.FieldValue.serverTimestamp(), revoked: false });
         await ride.ref.update({ shareToken: token });
       }
@@ -58,7 +60,7 @@ export function mountSos(app, { admin, db, wa }) {
         headers: { Authorization: `Bearer ${wa.token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ messaging_product: "whatsapp", to: c.phone.slice(1), type: "template",
           template: { name: "luxora_alerte", language: { code: wa.lang }, components: [
-            { type: "body", parameters: [text(b.clientName || "Votre proche"),
+            { type: "body", parameters: [text((uid === b.driverId ? b.driverName : b.clientName) || "Votre proche"),
               text(new Date().toISOString().slice(11, 16)), text(car)] },
             { type: "button", sub_type: "url", index: "0", parameters: [text(token)] },
           ] } }),

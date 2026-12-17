@@ -32,6 +32,7 @@ import '../../features_driver/wallet/presentation/pages/recharge_page.dart';
 import '../../features_driver/wallet/presentation/pages/wallet_page.dart';
 import 'route_names.dart';
 import 'shell/driver_shell.dart';
+import 'package:luxora_driver/features/safety/presentation/pages/sos_page.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -127,6 +128,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       // Écran de fin de course (plein écran, hors shell)
+      GoRoute(
+        path: RouteNames.sos,
+        name: 'sos',
+        builder: (context, state) => const SosPage(),
+      ),
       GoRoute(
         path: RouteNames.rideCompleted,
         name: 'rideCompleted',

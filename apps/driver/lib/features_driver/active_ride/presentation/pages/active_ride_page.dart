@@ -97,6 +97,12 @@ class _ActiveRidePageState extends ConsumerState<ActiveRidePage> {
     final rideAsync = ref.watch(activeRideProvider);
 
     return LuxoraScaffold(
+      floatingActionButton: FloatingActionButton.small(
+        heroTag: 'sos',
+        backgroundColor: Colors.red,
+        onPressed: () => context.push(RouteNames.sos),
+        child: const Icon(Icons.sos, color: Colors.white),
+      ),
       scrollable: false,
       appBar: rideAsync.valueOrNull?.pickupLatLng != null
           ? null
