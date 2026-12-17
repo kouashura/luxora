@@ -17,6 +17,7 @@ import '../widgets/offers_section.dart';
 import '../widgets/recent_destinations.dart';
 import '../widgets/recent_destinations_actions.dart';
 import '../widgets/service_shortcuts.dart';
+import '../widgets/active_ride_banner.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -61,6 +62,7 @@ class HomePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 32),
 
+                const ActiveRideBanner(),
                 BookingHeroCard(
                   overline: l10n.homeBookingOverline,
                   title: l10n.homeBookingTitle,

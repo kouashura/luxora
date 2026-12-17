@@ -51,6 +51,9 @@ class BookingState {
 class BookingNotifier extends StateNotifier<BookingState> {
   BookingNotifier(this._ref) : super(const BookingState());
 
+  /// Reprend le suivi d'une course existante (ex. depuis l'accueil).
+  void resume(String bookingId) => state = state.copyWith(bookingId: bookingId);
+
   final Ref _ref;
 
   void setPickup(String value) => state = state.copyWith(pickup: value);
