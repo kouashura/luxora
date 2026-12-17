@@ -203,6 +203,37 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   ),
                 ),
                 Positioned(
+                  bottom: 44,
+                  left: 16,
+                  child: Material(
+                    color: const Color(0xFFD64545),
+                    shape: const StadiumBorder(),
+                    elevation: 6,
+                    child: InkWell(
+                      customBorder: const StadiumBorder(),
+                      onTap: () => context.push(RouteNames.sos),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.sos, color: Colors.white, size: 20),
+                            SizedBox(width: 6),
+                            Text(
+                              'SOS',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
                   bottom: 16,
                   right: 16,
                   child: Material(
