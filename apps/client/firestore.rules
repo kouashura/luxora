@@ -20,11 +20,23 @@ service cloud.firestore {
         || (request.resource.data[k] is int
             && request.resource.data[k] >= lo && request.resource.data[k] <= hi);
     }
+    function nul(k) { return request.resource.data.get(k, null) == null; }
+    function emptyList(k) {
+      return request.resource.data.get(k, null) == null
+        || request.resource.data[k].size() == 0;
+    }
+    function createClean() {
+      return nul('driverId') && nul('driverName') && nul('driverPhone')
+        && nul('driverLocation') && nul('acceptedAt') && nul('completedAt')
+        && nul('commissionAmount') && nul('finalPrice')
+        && emptyList('offered') && emptyList('declinedBy');
+    }
     function profileComplete() {
       let d = get(/databases/$(database)/documents/drivers/$(request.auth.uid)).data;
       return !d.get('deleted', false)
         && d.get('phoneNumber', '').size() >= 10
-        && d.get('vehiclePlate', '').size() >= 4;
+        && d.get('vehiclePlate', '').size() >= 4
+          && d.get('kycStatus', '') == 'approved';
     }
 
     // ─── Utilisateurs (client) : tout est privé ───────
@@ -89,7 +101,8 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && request.resource.data.clientId == request.auth.uid
-        && request.resource.data.status == 'pending';
+        && request.resource.data.status == 'pending'
+        && createClean();
 
       allow update: if signedIn() && (
 
