@@ -126,6 +126,10 @@ export default function mountRides(app, { admin, db }) {
         const dRef = db.collection("drivers").doc(uid);
         const ds = await tx.get(dRef);
         if (!ds.exists) throw fail(404, "driver_not_found");
+        // Commission selon le niveau du chauffeur (Bronze 15 %, Argent 14 %, Or 13 %, Platine 12 %).
+        const scs = await tx.get(db.collection("driverScores").doc(uid));
+        const lvRate = Number(scs.exists ? scs.data().commissionRate : NaN);
+        const rate = lvRate >= 0.05 && lvRate < COMMISSION ? lvRate : COMMISSION;
 
         const now = Date.now();
         let price = Number(b.estimatedPrice) || 0;
@@ -156,7 +160,7 @@ export default function mountRides(app, { admin, db }) {
         const tollCost = tollCostOf(b);
         const finalPrice = price + w.cost + ps.cost + tollCost;
         // Pas de commission sur le péage : le chauffeur l'a payé au guichet.
-        const commission = Math.round((finalPrice - tollCost) * COMMISSION);
+        const commission = Math.round((finalPrice - tollCost) * rate);
 
         const balance = Number(ds.data().walletBalance) || 0;
         const newBalance = balance - commission;
@@ -165,7 +169,7 @@ export default function mountRides(app, { admin, db }) {
           status: "completed", completedAt: FV.serverTimestamp(),
           waitingMinutes: w.minutes, waitingCost: w.cost,
           pauseSeconds: ps.seconds, pauseCost: ps.cost, pausedAt: FV.delete(),
-          finalPrice, commissionAmount: commission, commissionRate: COMMISSION,
+          finalPrice, commissionAmount: commission, commissionRate: rate,
           tollCost, serverPriced: true, priceAdjusted: adjusted, pricingVersion: 2,
           ...(endedEarly ? { endedEarly: true, fullPrice, billedDistanceM: Math.round(billedM) } : {}),
           updatedAt: FV.serverTimestamp(),

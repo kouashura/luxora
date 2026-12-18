@@ -6,7 +6,8 @@ const ACTIVE = ["accepted", "driver_arriving", "arrived", "waiting", "in_progres
 const OFFER_MS = 20000;
 const WIDEN_AFTER_MS = 60000;
 const BROADCAST_AFTER_MS = 90000;
-const GIVEUP_MS = 600000;
+const GIVEUP_MS = Number(process.env.SEARCH_MAX_MIN || 8) * 60000;     // recherche max, même avec des chauffeurs autour
+const NO_DRIVER_MS = Number(process.env.NO_DRIVER_MIN || 2) * 60000;  // personne dans 15 km pendant ce délai : arrêt
 const QUEUE_MAX_MS = 25 * 60000;
 const R1 = 3, R2 = 8, R3 = 15;
 const FRESH_FREE = Number(process.env.FRESH_FREE_MIN || 15) * 60000, FRESH_BUSY = 120000;
@@ -14,7 +15,9 @@ const KMH = 25, DETOUR = 1.3;
 const CHAIN_NEAR_KM = 1.5, CHAIN_PICKUP_KM = 2.5, CHAIN_SLACK_MIN = 2;
 const CHAIN_FAR_KM = 6;
 const MIN_BAL_DEFAULT = Number(process.env.MIN_BALANCE_DEFAULT || 1000);
-const W = { prox: 0.5, rating: 0.2, rel: 0.15, reg: 0.1, fair: 0.05 };
+// Score validé : 70 % proximité + 30 % qualité (note, points 30 jours, taux d'acceptation).
+const W = { prox: 0.7, q: 0.3 };
+const FAV_ETA_MIN = 10, VIP_ETA_MIN = 10;
 
 const ms = (t) => (t && t.toMillis ? t.toMillis() : typeof t === "number" ? t : 0);
 const rad = (d) => (d * Math.PI) / 180;
@@ -38,16 +41,16 @@ function hav(a, b) {
 }
 const etaMin = (km) => ((km * DETOUR) / KMH) * 60;
 
-function score(d, prox, idleMs) {
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+function score(d, prox, idleMs, sc, maxPts) {
   const st = d.stats || {};
+  sc = sc || {};
   const n = Number(d.ratingCount || 0), sum = Number(d.ratingSum || 0);
-  const rating = (sum + 4.6 * 5) / (n + 5);
-  const rScore = Math.max(0, Math.min(1, (rating - 3.5) / 1.5));
+  const note = Number(sc.ratedCount) > 0 ? Number(sc.ratingAvg) || 0 : (sum + 4.6 * 5) / (n + 5);
   const rel = Math.min(1, ((st.accepts || 0) + 3) / ((st.offers || 0) + 4));
-  const days = Array.isArray(st.days) ? st.days.length : 0;
-  const reg = Math.min(1, (days + 2) / 14);
-  const fair = Math.min(1, Math.max(0, idleMs) / 1800000);
-  return W.prox * prox + W.rating * rScore + W.rel * rel + W.reg * reg + W.fair * fair;
+  const pts = clamp01((Number(sc.points30) || 0) / Math.max(1, maxPts || 1));
+  const q = 0.5 * clamp01((note - 3) / 2) + 0.3 * pts + 0.2 * rel;
+  return W.prox * prox + W.q * q;
 }
 
 const VMODE = process.env.VEHICLE_MATCH || "enforce"; // off | log | enforce
@@ -95,7 +98,7 @@ function candidates(b, st, R, excl, now) {
       if (age > FRESH_FREE) continue;
       const km = p ? hav(loc, p) : 0;
       if (km > R) continue;
-      free.push({ uid, km, score: score(d, 1 - km / R, idle) });
+      free.push({ uid, km, score: score(d, 1 - km / R, idle, st.scores && st.scores.get(uid), st.maxPts) });
     } else if (p && a.status === "in_progress") {
       if (age > FRESH_BUSY) continue;
       const dest = pt(a.destinationLocation);
@@ -104,7 +107,7 @@ function candidates(b, st, R, excl, now) {
       if (toDest > CHAIN_NEAR_KM || dp > CHAIN_PICKUP_KM) continue;
       const eq = toDest + dp;
       if (eq > R) continue;
-      chain.push({ uid, km: eq, chain: true, score: score(d, 1 - eq / R, idle) });
+      chain.push({ uid, km: eq, chain: true, score: score(d, 1 - eq / R, idle, st.scores && st.scores.get(uid), st.maxPts) });
     }
   }
   const bestFree = free.length ? Math.min(...free.map((x) => x.km)) : Infinity;
@@ -164,6 +167,37 @@ export function mountDispatch(app, { admin, db }) {
     drvCache = { t: Date.now(), docs: s.docs };
     return s.docs;
   }
+  // Scores chauffeurs (driverScores) des chauffeurs en ligne, rafraîchis chaque minute.
+  let scCache = { t: 0, map: new Map(), max: 1 };
+  async function getScores(docs) {
+    if (Date.now() - scCache.t < 60000 && docs.every((x) => scCache.map.has(x.id))) return scCache;
+    const map = new Map();
+    if (docs.length) {
+      const snaps = await db.getAll(...docs.map((x) => db.collection("driverScores").doc(x.id)));
+      for (const s of snaps) map.set(s.id, s.exists ? s.data() : {});
+    }
+    let max = 1;
+    for (const v of map.values()) max = Math.max(max, Number(v.points30) || 0);
+    scCache = { t: Date.now(), map, max };
+    return scCache;
+  }
+  // Niveau fidélité et chauffeurs favoris du client, gardés une minute.
+  const cliCache = new Map();
+  async function clientPrefs(clientId) {
+    if (!clientId) return { tier: "silver", favs: new Set() };
+    const c = cliCache.get(clientId);
+    if (c && Date.now() - c.t < 60000) return c;
+    const [l, f] = await Promise.all([
+      db.collection("loyalty").doc(clientId).get().catch(() => null),
+      db.collection("users").doc(clientId).collection("favoriteDrivers").limit(20).get().catch(() => null),
+    ]);
+    const v = { t: Date.now(), tier: (l && l.exists && l.data().tier) || "silver",
+      favs: new Set(f ? f.docs.map((x) => x.id) : []) };
+    cliCache.set(clientId, v);
+    if (cliCache.size > 500) cliCache.delete(cliCache.keys().next().value);
+    return v;
+  }
+
   const outcome = (uid, declined) => {
     if (!declined) getLoyalty(admin, db).ignored(uid);
     return db.collection("drivers").doc(uid)
@@ -182,6 +216,17 @@ export function mountDispatch(app, { admin, db }) {
       if (e.message !== "stale") console.error("dispatch commit", e.message);
       return false;
     }
+  }
+
+  // Fin de recherche : le client voit « Aucun chauffeur disponible ».
+  async function noDriver(ref, b, why) {
+    const ok = await commit(ref, b, {
+      status: "cancelled", cancelledBy: "system", cancelReason: "no_driver", cancelDetail: why,
+      cancelledAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+      dispatchPhase: "expired", offered: [], offerExpiresAt: null,
+    });
+    if (ok) console.log("dispatch", ref.id, "aucun chauffeur ->", why);
+    return ok;
   }
 
   // Complète la course avec le nom du client et une vraie adresse de départ.
@@ -234,13 +279,24 @@ export function mountDispatch(app, { admin, db }) {
         return;
       }
       const age = now - ms(b.dispatchStartedAt);
-      if (age > GIVEUP_MS) { await commit(ref, b, { dispatchPhase: "expired", offered: [] }); return; }
+      if (age > GIVEUP_MS) { await noDriver(ref, b, "delai_depasse"); return; }
       const declined = new Set(b.declinedBy || []), tried = new Set(b.tried || []);
       const prev = (b.offered || [])[0];
-      const st = { drivers: await getDrivers(), activeBy, queuedBy };
+      const drv = await getDrivers(), sc = await getScores(drv);
+      const st = { drivers: drv, activeBy, queuedBy, scores: sc.map, maxPts: sc.max };
+      // Aucun chauffeur éligible dans 15 km : on chronomètre, et on arrête après NO_DRIVER_MS.
+      const empty = async () => {
+        if (candidates(b, st, R3, declined, now).length) {
+          if (b.noDriverSince) await commit(ref, b, { noDriverSince: null });
+          return false;
+        }
+        if (!ms(b.noDriverSince)) { await commit(ref, b, { noDriverSince: TS.now() }); return false; }
+        if (now - ms(b.noDriverSince) >= NO_DRIVER_MS) return noDriver(ref, b, "personne_autour");
+        return false;
+      };
       if (age >= BROADCAST_AFTER_MS) {
         const all = candidates(b, st, R3, declined, now).slice(0, 30);
-        if (!all.length) return;
+        if (!all.length) { await empty(); return; }
         if (await commit(ref, b, { dispatchPhase: "broadcast", offered: all.map((c) => c.uid), offerExpiresAt: null })) {
           console.log("dispatch", id, "diffusion à", all.length);
         }
@@ -252,12 +308,30 @@ export function mountDispatch(app, { admin, db }) {
       for (const R of radii) { list = candidates(b, st, R, excl, now); if (list.length) break; }
       if (!list.length) {
         explainOnce(id, b, st, now);
+        if (await empty()) return;
         if (prev && (await commit(ref, b, { offered: [], offerExpiresAt: null }))) outcome(prev, declined.has(prev));
         return;
       }
+      // 1) Chauffeur favori à 10 min ou moins : il reçoit l'offre seul en premier.
+      // 2) Client Or/Black : chauffeurs Or/Platine à 10 min ou moins en priorité.
+      const prefs = await clientPrefs(b.clientId);
+      let favPick = false;
+      if (!b.favTried && prefs.favs.size) {
+        const fav = candidates(b, st, R2, excl, now)
+          .filter((x) => prefs.favs.has(x.uid) && etaMin(x.km) <= FAV_ETA_MIN);
+        if (fav.length) { list = fav; favPick = true; }
+      }
+      if (!favPick && (prefs.tier === "gold" || prefs.tier === "black")) {
+        const sets = prefs.tier === "black" ? [["platine"], ["platine", "or"]] : [["platine", "or"]];
+        for (const set of sets) {
+          const vip = list.filter((x) => set.includes((st.scores.get(x.uid) || {}).level) && etaMin(x.km) <= VIP_ETA_MIN);
+          if (vip.length) { list = vip; break; }
+        }
+      }
       const c = list[0];
       const ok = await commit(ref, b, {
-        dispatchPhase: "searching", offered: [c.uid],
+        dispatchPhase: "searching", offered: [c.uid], offerIsFavorite: favPick,
+        ...(b.favTried ? {} : { favTried: true }),
         offerExpiresAt: TS.fromMillis(now + OFFER_MS),
         tried: FV.arrayUnion(c.uid), offerIsChain: !!c.chain, offerEtaMin: Math.round(etaMin(c.km)),
       });
@@ -492,6 +566,40 @@ export function mountDispatch(app, { admin, db }) {
       if (e.user) return res.status(409).json({ error: "refused", message: e.message });
       console.error("rides/queue", e.message);
       res.status(500).json({ error: "server", message: "Impossible de réserver la course. Réessayez." });
+    }
+  });
+  // Le client relance une recherche terminée sans chauffeur (même course, même prix).
+  app.post("/rides/retry", async (req, res) => {
+    try {
+      const m = /^Bearer (.+)$/.exec(req.headers.authorization || "");
+      if (!m) return res.status(401).json({ error: "not_signed_in" });
+      let uid;
+      try { uid = (await admin.auth().verifyIdToken(m[1])).uid; }
+      catch { return res.status(401).json({ error: "not_signed_in" }); }
+      const bookingId = String((req.body && req.body.bookingId) || "");
+      if (!bookingId || bookingId.includes("/")) return res.status(400).json({ error: "bad_request" });
+      const ref = db.collection("bookings").doc(bookingId);
+      const out = await db.runTransaction(async (tx) => {
+        const b = (await tx.get(ref)).data();
+        if (!b || b.clientId !== uid) return "not_yours";
+        if (b.status === "pending") return "ok";
+        if (b.status !== "cancelled" || b.cancelReason !== "no_driver") return "not_retryable";
+        if ((b.retries || 0) >= 3) return "too_many";
+        if (ms(b.createdAt) && Date.now() - ms(b.createdAt) > 3600000) return "too_old";
+        const del = FV.delete();
+        tx.update(ref, {
+          status: "pending", cancelledBy: del, cancelReason: del, cancelDetail: del, cancelledAt: del,
+          dispatchPhase: del, dispatchStartedAt: del, noDriverSince: del, favTried: del,
+          offered: [], tried: [], declinedBy: [], offerExpiresAt: null,
+          retries: FV.increment(1), dispatchSeq: (b.dispatchSeq || 0) + 1, updatedAt: FV.serverTimestamp(),
+        });
+        return "ok";
+      });
+      if (out !== "ok") return res.status(409).json({ error: out });
+      res.json({ ok: true });
+    } catch (e) {
+      console.error("rides/retry", e.message);
+      res.status(500).json({ error: "server" });
     }
   });
   console.log("dispatch: actif");

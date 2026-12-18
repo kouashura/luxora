@@ -1,5 +1,9 @@
 import '../widgets/ride_contact.dart';
 import 'dart:async';
+import 'package:http/http.dart' as http;
+import 'package:firebase_auth/firebase_auth.dart' as fa;
+import 'package:cloud_firestore/cloud_firestore.dart' as fs;
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,6 +58,8 @@ const int _kWaitingRate = 500;
 
 /// Minutes gratuites avant facturation.
 const int _kFreeWaitingMinutes = 3;
+
+const _retryApi = String.fromEnvironment('OTP_API_URL');
 
 class RideTrackingPage extends ConsumerStatefulWidget {
   const RideTrackingPage({super.key});
@@ -112,13 +118,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         if (nextStatus == 'arrived') _notifyArrived(ref);
 
         if (nextStatus == 'cancelled' && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('La course a été annulée.'),
-            ),
-          );
-          ref.read(bookingProvider.notifier).reset();
-          context.go(RouteNames.home);
+          _onCancelled();
           return;
         }
 
@@ -458,6 +458,96 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         ],
       ),
     );
+  }
+
+  bool _noDriverOpen = false;
+
+  /// Course annulée : message « aucun chauffeur » avec relance, sinon retour à l'accueil.
+  Future<void> _onCancelled() async {
+    final id = ref.read(bookingProvider).bookingId;
+    String? reason;
+    if (id != null) {
+      try {
+        final snap = await fs.FirebaseFirestore.instance
+            .collection('bookings')
+            .doc(id)
+            .get();
+        reason = snap.data()?['cancelReason'] as String?;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (id == null || reason != 'no_driver') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('La course a été annulée.')),
+      );
+      ref.read(bookingProvider.notifier).reset();
+      context.go(RouteNames.home);
+      return;
+    }
+    if (_noDriverOpen) return;
+    _noDriverOpen = true;
+    final retry = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.local_taxi_outlined, size: 40),
+        title: const Text('Aucun chauffeur disponible'),
+        content: const Text(
+          'Tous nos chauffeurs sont occupés ou trop loin pour le moment. '
+          'Vous pouvez relancer la recherche maintenant ou réessayer dans quelques minutes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Réessayer'),
+          ),
+        ],
+      ),
+    );
+    _noDriverOpen = false;
+    if (!mounted) return;
+    if (retry == true && await _retrySearch(id)) return;
+    if (!mounted) return;
+    ref.read(bookingProvider.notifier).reset();
+    context.go(RouteNames.home);
+  }
+
+  Future<bool> _retrySearch(String id) async {
+    try {
+      final token = await fa.FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token != null) {
+        final r = await http
+            .post(
+              Uri.parse('$_retryApi/rides/retry'),
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({'bookingId': id}),
+            )
+            .timeout(const Duration(seconds: 15));
+        if (r.statusCode == 200) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Nouvelle recherche lancée.')),
+            );
+          }
+          return true;
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Impossible de relancer la recherche. Réessayez depuis l'accueil."),
+        ),
+      );
+    }
+    return false;
   }
 
   Future<void> _handleWaitingClick() async {
