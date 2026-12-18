@@ -244,6 +244,24 @@ service cloud.firestore {
     }
 
     // ─── Offres Luxora (lecture seule, éditées depuis la console) ───
+    // ─── Fidélité client et score chauffeur : écrits par le serveur seul ───
+    match /loyalty/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+      match /{sub=**} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+    }
+    match /driverScores/{driverId} {
+      allow read: if isOwner(driverId);
+      allow write: if false;
+      match /{sub=**} {
+        allow read: if isOwner(driverId);
+        allow write: if false;
+      }
+    }
+
     match /offers/{offerId} {
       allow read: if signedIn();
       allow write: if false;
