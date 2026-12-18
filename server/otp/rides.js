@@ -1,4 +1,5 @@
 import { mountTolls, tollCostOf } from "./tolls.js";
+import { getLoyalty } from "./loyalty.js";
 
 const COMMISSION = Number(process.env.COMMISSION_RATE || 0.15);
 const MAPBOX = process.env.MAPBOX_TOKEN || "";
@@ -180,6 +181,7 @@ export default function mountRides(app, { admin, db }) {
         return { duplicate: false, finalPrice, commissionAmount: commission, endedEarly };
       });
       res.json(out);
+      getLoyalty(admin, db).awardRide(id);
     } catch (e) {
       const code = e.httpCode || 500;
       if (code === 500) console.error("rides/complete:", e);

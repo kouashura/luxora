@@ -1,5 +1,6 @@
 // agentkyc.js : validation (KYC) des chauffeurs par les agents
 import path from "path";
+import { getLoyalty, CFG as LOYALTY } from "./loyalty.js";
 
 const CLASSES = ["berline", "suv", "van", "limousine", "prestige"];
 const ID_RE = /^[A-Za-z0-9]{10,40}$/;
@@ -208,9 +209,11 @@ export default function mountAgentKyc(app, { admin, db }) {
     res.json({ rides });
   }));
 
-  // Libère un chauffeur (remise en recherche ou annulation). Jamais de pénalité.
+  // Libère un chauffeur (remise en recherche ou annulation).
+  // Pénalité de score seulement si l'agent indique une faute du chauffeur (driverFault: true).
   app.post("/agent/rides/release", auth, wrap(async (req, res) => {
-    const { bookingId, action } = req.body || {};
+    const { bookingId, action, driverFault } = req.body || {};
+    let faultDriver = null;
     if (!bookingId || !["release", "cancel"].includes(action)) throw fail(400, "Demande invalide.");
     const ref = db.collection("bookings").doc(String(bookingId));
     const FV = admin.firestore.FieldValue, TS = admin.firestore.Timestamp, del = FV.delete();
@@ -218,6 +221,7 @@ export default function mountAgentKyc(app, { admin, db }) {
       const snap = await tx.get(ref);
       const b = snap.data();
       if (!b || !ENGAGED.includes(b.status)) return "deja_libre";
+      faultDriver = driverFault === true && b.driverId ? String(b.driverId) : null;
       if (action === "release" && b.status === "in_progress") throw fail(400, "Course en cours : utilisez Annuler.");
       const ageMin = (Date.now() - tsMs(b.createdAt)) / 60000;
       if (action === "release" && PRE_TRIP.includes(b.status) && b.driverId && ageMin <= 30) {
@@ -238,6 +242,10 @@ export default function mountAgentKyc(app, { admin, db }) {
       return "annulee";
     });
     console.log("agent: course", String(bookingId).slice(0, 6), action, "->", result);
+    if (faultDriver && result !== "deja_libre") {
+      await getLoyalty(admin, db).penalty(faultDriver, "release_" + bookingId, LOYALTY.driver.agentRelease,
+        "libéré par l'équipe (faute chauffeur)", String(bookingId));
+    }
     res.json({ ok: true, result });
   }));
 

@@ -1,5 +1,6 @@
 // dispatch.js : choix du chauffeur + course en file d'attente
 import { bookingCategory, driverCategory } from "./vehicles.js";
+import { getLoyalty } from "./loyalty.js";
 
 const ACTIVE = ["accepted", "driver_arriving", "arrived", "waiting", "in_progress"];
 const OFFER_MS = 20000;
@@ -163,9 +164,11 @@ export function mountDispatch(app, { admin, db }) {
     drvCache = { t: Date.now(), docs: s.docs };
     return s.docs;
   }
-  const outcome = (uid, declined) =>
-    db.collection("drivers").doc(uid)
+  const outcome = (uid, declined) => {
+    if (!declined) getLoyalty(admin, db).ignored(uid);
+    return db.collection("drivers").doc(uid)
       .update({ [declined ? "stats.declines" : "stats.timeouts"]: FV.increment(1) }).catch(() => {});
+  };
 
   async function commit(ref, b, patch) {
     try {
@@ -256,7 +259,7 @@ export function mountDispatch(app, { admin, db }) {
       const ok = await commit(ref, b, {
         dispatchPhase: "searching", offered: [c.uid],
         offerExpiresAt: TS.fromMillis(now + OFFER_MS),
-        tried: FV.arrayUnion(c.uid), offerIsChain: !!c.chain,
+        tried: FV.arrayUnion(c.uid), offerIsChain: !!c.chain, offerEtaMin: Math.round(etaMin(c.km)),
       });
       if (ok) {
         console.log("dispatch", id, "->", c.uid, c.chain ? "(file)" : "", "score", c.score.toFixed(2), "| demande:", bookingCategory(b) || "?");
@@ -424,7 +427,9 @@ export function mountDispatch(app, { admin, db }) {
     s.docChanges().forEach((ch) => {
       if (ch.type === "removed") return;
       const b = ch.doc.data();
-      if (typeof b.rating === "number" && b.driverId && !b.ratingCounted) countRating(ch.doc.id);
+      if (typeof b.rating === "number" && b.driverId && !b.ratingCounted) {
+        countRating(ch.doc.id).then(() => getLoyalty(admin, db).onRating(ch.doc.id));
+      }
     });
   }, onErr("ratings"));
 

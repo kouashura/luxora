@@ -13,6 +13,7 @@ import mountRideGuard from "./rideGuard.js";
 import mountAgentKyc from "./agentkyc.js";
 import mountWavePages from "./wavepages.js";
 import mountRides from "./rides.js";
+import mountLoyalty from "./loyalty.js";
 import mountDispatch from "./dispatch.js";
 import mountShare from "./share.js";
 
@@ -255,6 +256,7 @@ mountHealth(app, { admin, db });
 mountContactCopy(app, { admin, db });
 mountPush(app, { admin, db });
 mountShare(app, { admin, db });
+mountLoyalty(app, { admin, db });
 mountRides(app, { admin, db });
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));
