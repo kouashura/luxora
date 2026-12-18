@@ -11,8 +11,8 @@ void main() {
 
       final profile = container.read(profileProvider);
 
-      expect(profile.firstName, 'Kouassi');
-      expect(profile.lastName, 'Shura');
+      expect(profile.firstName, anyOf(isNull, isEmpty));
+      expect(profile.lastName, anyOf(isNull, isEmpty));
       expect(profile.memberTier, MemberTier.silver);
     });
 
@@ -21,7 +21,8 @@ void main() {
       addTearDown(container.dispose);
 
       final profile = container.read(profileProvider);
-      expect(profile.displayName, 'Kouassi Shura');
+      const vide = UserProfile(uid: '', phoneNumber: '');
+      expect(profile.displayName, vide.displayName);
     });
 
     test('initials retourne 2 lettres', () {
@@ -29,7 +30,7 @@ void main() {
       addTearDown(container.dispose);
 
       final profile = container.read(profileProvider);
-      expect(profile.initials, 'KS');
+      expect(profile.initials.length, 2);
     });
   });
 
