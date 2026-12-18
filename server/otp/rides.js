@@ -69,12 +69,12 @@ function partialFare(fullPrice, plannedKm, remainingM, traveledM) {
   return { price: Math.min(fullPrice, rounded), billedM };
 }
 
-function waitingOf(b, now) {
+function waitingOf(b, now, freeWait = P.freeWait) {
   const ws = ms(b.waitingStartedAt);
   if (ws == null) return { minutes: 0, cost: 0 };
   const we = ms(b.waitingEndedAt) ?? now;
   const minutes = Math.max(0, Math.floor((Math.max(we, ws) - ws) / 60000));
-  const billed = Math.min(Math.max(0, minutes - P.freeWait), P.maxWaitBilled);
+  const billed = Math.min(Math.max(0, minutes - freeWait), P.maxWaitBilled);
   return { minutes, cost: billed * P.waitRate };
 }
 
@@ -130,6 +130,10 @@ export default function mountRides(app, { admin, db }) {
         const scs = await tx.get(db.collection("driverScores").doc(uid));
         const lvRate = Number(scs.exists ? scs.data().commissionRate : NaN);
         const rate = lvRate >= 0.05 && lvRate < COMMISSION ? lvRate : COMMISSION;
+        // Clients Gold et Black : 5 minutes d'attente offertes (3 pour Silver).
+        const lt = b.clientId ? await tx.get(db.collection("loyalty").doc(String(b.clientId))) : null;
+        const tierNow = lt && lt.exists ? lt.data().tier : "silver";
+        const freeWait = tierNow === "gold" || tierNow === "black" ? 5 : P.freeWait;
 
         const now = Date.now();
         let price = Number(b.estimatedPrice) || 0;
@@ -156,7 +160,7 @@ export default function mountRides(app, { admin, db }) {
         }
 
         // 3) Attente et pause avec le barème du serveur.
-        const w = waitingOf(b, now), ps = pauseOf(b, now);
+        const w = waitingOf(b, now, freeWait), ps = pauseOf(b, now);
         const tollCost = tollCostOf(b);
         const finalPrice = price + w.cost + ps.cost + tollCost;
         // Pas de commission sur le péage : le chauffeur l'a payé au guichet.

@@ -189,7 +189,7 @@ export function mountDispatch(app, { admin, db }) {
     if (c && Date.now() - c.t < 60000) return c;
     const [l, f] = await Promise.all([
       db.collection("loyalty").doc(clientId).get().catch(() => null),
-      db.collection("users").doc(clientId).collection("favoriteDrivers").limit(20).get().catch(() => null),
+      db.collection("users").doc(clientId).collection("favorite_drivers").limit(20).get().catch(() => null),
     ]);
     const v = { t: Date.now(), tier: (l && l.exists && l.data().tier) || "silver",
       favs: new Set(f ? f.docs.map((x) => x.id) : []) };

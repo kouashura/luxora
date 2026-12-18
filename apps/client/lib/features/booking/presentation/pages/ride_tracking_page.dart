@@ -233,32 +233,6 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                     ),
                   ),
                 ),
-                Positioned(
-                  bottom: 16,
-                  right: 16,
-                  child: Material(
-                    color: LuxoraColors.obsidian.withOpacity(0.9),
-                    shape: const CircleBorder(
-                      side: BorderSide(
-                        color: LuxoraColors.dividerGold,
-                        width: 0.5,
-                      ),
-                    ),
-                    child: InkWell(
-                      onTap: () {
-                      },
-                      customBorder: const CircleBorder(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Icon(
-                          Icons.my_location_rounded,
-                          size: 20,
-                          color: LuxoraColors.champagne,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),

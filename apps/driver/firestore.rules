@@ -41,7 +41,11 @@ service cloud.firestore {
 
     // ─── Utilisateurs (client) : tout est privé ───────
     match /users/{uid} {
-      allow read, write: if isOwner(uid);
+      allow read, create, delete: if isOwner(uid);
+      // Les champs de fidélité et de rôle ne se modifient jamais depuis l'app.
+      allow update: if isOwner(uid)
+        && !changed().hasAny(['points', 'tier', 'loyaltyPoints', 'walletBalance',
+                              'role', 'isAdmin', 'isAgent']);
       match /{sub=**} {
         allow read, write: if isOwner(uid);
       }
@@ -131,8 +135,11 @@ service cloud.firestore {
 
         // Chauffeur assigné : jamais le prix, la commission ni la clôture
         (resource.data.get('driverId', null) == request.auth.uid
+          // Le chauffeur peut se retirer, jamais mettre la course au nom d'un autre.
+          && (!changed().hasAny(['driverId'])
+              || request.resource.data.get('driverId', null) == null)
           && !changed().hasAny([
-            'clientId', 'estimatedPrice', 'quotedPrice',
+            'clientId', 'estimatedPrice', 'quotedPrice', 'offerEtaMin', 'favTried', 'retries',
             'commissionRate', 'commissionAmount',
             'finalPrice', 'fullPrice', 'endedEarly', 'billedDistanceM',
             'waitingCost', 'pauseCost',

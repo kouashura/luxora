@@ -256,5 +256,50 @@ export default function mountLoyalty(app, { admin, db }) {
       res.status(500).json({ error: "server_error" });
     }
   });
+  // Chauffeurs favoris du client : infos publiques (les fiches chauffeurs sont privées).
+  // Seulement les chauffeurs avec qui le client a déjà terminé une course.
+  const ACTIVE = ["accepted", "driver_arriving", "arrived", "waiting", "in_progress"];
+  app.get("/favorites/drivers", async (req, res) => {
+    try {
+      const h = req.headers.authorization || "";
+      if (!h.startsWith("Bearer ")) return res.status(401).json({ error: "not_signed_in" });
+      let uid;
+      try { uid = (await admin.auth().verifyIdToken(h.slice(7))).uid; }
+      catch (_) { return res.status(401).json({ error: "session_expired" }); }
+      const favs = await db.collection("users").doc(uid).collection("favorite_drivers").limit(20).get();
+      const out = [];
+      for (const f of favs.docs) {
+        const id = String(f.data().driverId || f.id);
+        if (!/^[A-Za-z0-9]{10,40}$/.test(id)) continue;
+        const rode = await db.collection("bookings").where("clientId", "==", uid)
+          .where("driverId", "==", id).where("status", "==", "completed").limit(1).get();
+        if (rode.empty) continue;
+        const [ds, ss, act] = await Promise.all([
+          db.collection("drivers").doc(id).get(),
+          db.collection("driverScores").doc(id).get(),
+          db.collection("bookings").where("driverId", "==", id).where("status", "in", ACTIVE).limit(1).get(),
+        ]);
+        if (!ds.exists || ds.data().deleted === true) continue;
+        const d = ds.data(), s = ss.exists ? ss.data() : {};
+        const full = String(d.fullName || "").trim().split(/\s+/);
+        const first = String(d.firstName || full[0] || "Chauffeur");
+        const last = String(d.lastName || full.slice(1).join(" ") || "");
+        const since = ms(d.kycReviewedAt) || ms(d.createdAt);
+        out.push({
+          id, firstName: first, lastName: last ? last[0].toUpperCase() + "." : "",
+          rating: Number(s.ratingAvg) || Number(d.rating) || 5,
+          rides: Number(s.rides) || Number(d.tripCount) || 0,
+          years: since ? Math.floor((Date.now() - since) / (365 * DAY)) : 0,
+          vehicle: [d.vehicleBrand, d.vehicleModel].filter(Boolean).join(" "),
+          status: d.isOnline !== true ? "offDuty" : act.empty ? "available" : "onRide",
+          level: s.level || "bronze",
+        });
+      }
+      res.json({ drivers: out });
+    } catch (e) {
+      console.error("favorites/drivers", e.message);
+      res.status(500).json({ error: "server_error" });
+    }
+  });
   console.log("loyalty: actif");
 }

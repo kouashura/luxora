@@ -186,7 +186,8 @@ async function loadStuck(){
       const act=async(action,msg)=>{
         if(!confirm(msg))return;
         try{
-          const o=await api("/agent/rides/release",{method:"POST",body:JSON.stringify({bookingId:x.id,action})});
+          const driverFault=confirm("Est-ce une faute du chauffeur ?\n\nOK = oui : pénalité de 30 points sur son score.\nAnnuler = non : aucune pénalité.");
+          const o=await api("/agent/rides/release",{method:"POST",body:JSON.stringify({bookingId:x.id,action,driverFault})});
           flash(o.result==="remise_en_recherche"?"Chauffeur libéré, course remise en recherche.":"Course annulée, chauffeur libéré.","ok");
           loadStuck()
         }catch(e){flash(e.message)}};
@@ -196,8 +197,8 @@ async function loadStuck(){
         el("div",{class:"row"},"Client",x.clientName),
         el("div",{class:"row"},"Signal",x.online?(x.signalMin==null?"inconnu":"il y a "+x.signalMin+" min"):"hors ligne"),
         ...(stale?[el("div",{class:"msg err"},"Course probablement abandonnée.")]:[]),
-        ...(x.status==="in_progress"?[]:[el("button",{onclick:()=>act("release","Libérer ce chauffeur ? Aucune pénalité.")},"Libérer le chauffeur")]),
-        el("button",{class:"ghost",onclick:()=>act("cancel","Annuler cette course ? Aucune pénalité pour le chauffeur.")},"Annuler la course"))}));
+        ...(x.status==="in_progress"?[]:[el("button",{onclick:()=>act("release","Libérer ce chauffeur ?")},"Libérer le chauffeur")]),
+        el("button",{class:"ghost",onclick:()=>act("cancel","Annuler cette course ?")},"Annuler la course"))}));
   }catch(e){}
 }
 setInterval(loadStuck,20000);setTimeout(loadStuck,1500);

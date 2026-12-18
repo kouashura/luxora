@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import '../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
 import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../design_system/layouts/luxora_scaffold.dart';
+import '../../../driver/presentation/providers/driver_provider.dart';
 import '../../data/services/booking_actions_provider.dart';
 import '../providers/booking_provider.dart';
 import '../providers/tracking_provider.dart';
@@ -341,6 +343,8 @@ class _BookingCompletedPageState extends ConsumerState<BookingCompletedPage> {
                   onPressed: _isPaying ? null : () => _handlePay(bookingId),
                 ),
 
+              if (bookingId != null) _FavoriteDriverButton(bookingId: bookingId),
+
               if (_isPaid) ...[
                 const SizedBox(height: 8),
                 Center(
@@ -572,6 +576,89 @@ class _DetailRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// « Ajouter aux favoris » : le chauffeur sera proposé en priorité s'il est à moins de 10 min.
+class _FavoriteDriverButton extends ConsumerStatefulWidget {
+  const _FavoriteDriverButton({required this.bookingId});
+
+  final String bookingId;
+
+  @override
+  ConsumerState<_FavoriteDriverButton> createState() =>
+      _FavoriteDriverButtonState();
+}
+
+class _FavoriteDriverButtonState extends ConsumerState<_FavoriteDriverButton> {
+  String? _driverId;
+  String _driverName = 'ce chauffeur';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('bookings')
+          .doc(widget.bookingId)
+          .get();
+      final d = snap.data();
+      if (d == null || !mounted) return;
+      final name = (d['driverName'] as String?)?.trim() ?? '';
+      setState(() {
+        _driverId = d['driverId'] as String?;
+        if (name.isNotEmpty) _driverName = name.split(' ').first;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _toggle(String id, bool isFav) async {
+    final ok = await ref
+        .read(favoriteActionProvider.notifier)
+        .toggle(id, isFavorite: !isFav);
+    ref.invalidate(isFavoriteProvider(id));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          !ok
+              ? 'Action impossible. Réessayez.'
+              : isFav
+                  ? '$_driverName a été retiré de vos favoris.'
+                  : '$_driverName est dans vos favoris : il vous sera proposé en priorité.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = _driverId;
+    if (id == null || id.isEmpty) return const SizedBox.shrink();
+    final isFav = ref.watch(isFavoriteProvider(id)).valueOrNull ?? false;
+    final busy = ref.watch(favoriteActionProvider).processingIds.contains(id);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: OutlinedButton.icon(
+        onPressed: busy ? null : () => _toggle(id, isFav),
+        icon: Icon(
+          isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          color: LuxoraColors.champagne,
+        ),
+        label: Text(
+          isFav ? 'Chauffeur favori' : 'Ajouter $_driverName aux favoris',
+          style: const TextStyle(color: LuxoraColors.champagne),
+        ),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          side: BorderSide(color: LuxoraColors.champagne.withOpacity(0.4)),
+        ),
+      ),
     );
   }
 }

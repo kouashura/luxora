@@ -7,6 +7,7 @@ import '../../../../../design_system/foundations/typography/luxora_text_styles.d
 import '../../../../../design_system/layouts/luxora_scaffold.dart';
 import '../providers/stats_provider.dart';
 import '../widgets/revenue_chart.dart';
+import '../widgets/my_score_card.dart';
 import '../widgets/stats_grid.dart';
 
 class DriverStatsPage extends ConsumerWidget {
@@ -65,6 +66,10 @@ class DriverStatsPage extends ConsumerWidget {
                   ),
 
                   const SizedBox(height: LuxoraSpacing.xl),
+
+                  const MyScoreCard(),
+
+                  const SizedBox(height: 20),
 
                   StatsGrid(stats: stats),
 

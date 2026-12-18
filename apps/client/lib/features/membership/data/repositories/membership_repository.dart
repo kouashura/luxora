@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../domain/entities/membership.dart';
 
-/// Repository membership (mock).
+/// Repository membership.
+/// Les avantages sont ceux du programme Luxora validé (points, niveaux).
+/// Le solde et l'historique réels viennent de loyalty/{uid} (voir membership_provider).
 abstract class MembershipRepository {
   Membership getMembership(String userId);
   List<Perk> getPerksForTier(MembershipTier tier);
@@ -15,110 +17,80 @@ class MockMembershipRepository implements MembershipRepository {
     return Membership(
       userId: userId,
       tier: MembershipTier.silver,
-      points: 2847,
-      memberSince: DateTime(2026, 3, 12),
+      points: 0,
+      memberSince: DateTime.now(),
     );
   }
+
+  static const _base = [
+    Perk(
+      title: '1 point pour 100 F',
+      description: 'Sur chaque course payée (péages exclus).',
+      icon: Icons.stars_rounded,
+    ),
+    Perk(
+      title: 'Bon de 2 500 F',
+      description: 'Échangez 500 points contre une réduction (bientôt).',
+      icon: Icons.card_giftcard_rounded,
+    ),
+    Perk(
+      title: 'Bonus de bienvenue',
+      description: '+100 points sur votre première course.',
+      icon: Icons.celebration_outlined,
+    ),
+    Perk(
+      title: 'Votre avis compte',
+      description: '+5 points si vous notez la course dans les 24 h.',
+      icon: Icons.rate_review_outlined,
+    ),
+  ];
 
   @override
   List<Perk> getPerksForTier(MembershipTier tier) {
     switch (tier) {
       case MembershipTier.silver:
-        return const [
-          Perk(
-            title: 'Réservation prioritaire',
-            description: 'Vos demandes sont traitées en premier.',
-            icon: Icons.bolt_rounded,
-          ),
-          Perk(
-            title: 'Annulation gratuite',
-            description: 'Jusqu\'à 2 heures avant la prise en charge.',
-            icon: Icons.event_busy_outlined,
-          ),
-          Perk(
-            title: 'Support 24/7',
-            description: 'Un concierge joignable à toute heure.',
-            icon: Icons.support_agent_outlined,
-          ),
-        ];
+        return _base;
       case MembershipTier.gold:
         return const [
           Perk(
-            title: 'Tous les avantages Silver',
-            description: 'Réservation prioritaire, annulation, support.',
-            icon: Icons.workspace_premium_outlined,
+            title: 'Points x1,25',
+            description: 'Chaque course rapporte 25 % de points en plus.',
+            icon: Icons.trending_up_rounded,
           ),
           Perk(
-            title: 'Chauffeur favori garanti',
-            description: 'Votre chauffeur préféré en priorité.',
-            icon: Icons.person_outline_rounded,
+            title: '5 minutes d\'attente offertes',
+            description: 'Au lieu de 3 minutes pour les autres membres.',
+            icon: Icons.timer_outlined,
           ),
           Perk(
-            title: 'Eau & presse à bord',
-            description: 'Eau fraîche et presse du jour.',
-            icon: Icons.local_drink_outlined,
+            title: 'Chauffeurs Or et Platine',
+            description: 'Proposés en priorité quand ils sont à moins de 10 min.',
+            icon: Icons.workspace_premium_rounded,
           ),
-          Perk(
-            title: '10% sur les courses',
-            description: 'Réduction automatique sur chaque trajet.',
-            icon: Icons.percent_rounded,
-          ),
+          ..._base,
         ];
       case MembershipTier.black:
         return const [
           Perk(
-            title: 'Tous les avantages Gold',
-            description: 'Le meilleur des niveaux précédents.',
-            icon: Icons.workspace_premium_rounded,
+            title: 'Points x1,5',
+            description: 'Chaque course rapporte 50 % de points en plus.',
+            icon: Icons.trending_up_rounded,
           ),
           Perk(
-            title: 'Concierge personnel',
-            description: 'Un interlocuteur dédié, joignable 24/7.',
-            icon: Icons.support_agent_rounded,
+            title: 'Chauffeurs Platine en priorité',
+            description: 'Les meilleurs chauffeurs Luxora, à moins de 10 min.',
+            icon: Icons.diamond_outlined,
           ),
           Perk(
-            title: 'Événements privés',
-            description: 'Accès aux soirées et avant-premières LUXORA.',
-            icon: Icons.theater_comedy_outlined,
+            title: '5 minutes d\'attente offertes',
+            description: 'Au lieu de 3 minutes pour les membres Silver.',
+            icon: Icons.timer_outlined,
           ),
-          Perk(
-            title: 'Limousine sur demande',
-            description: 'Classe S disponible sans supplément.',
-            icon: Icons.auto_awesome_outlined,
-          ),
-          Perk(
-            title: 'Champagne à bord',
-            description: 'Une bouteille offerte pour chaque grand trajet.',
-            icon: Icons.celebration_outlined,
-          ),
+          ..._base,
         ];
     }
   }
 
   @override
-  List<PointsEvent> getPointsHistory(String userId) {
-    final now = DateTime.now();
-    return [
-      PointsEvent(
-        label: 'Trajet CDG → Le Bristol',
-        points: 450,
-        date: now.subtract(const Duration(days: 3)),
-      ),
-      PointsEvent(
-        label: 'Trajet Tour Eiffel → Arc de Triomphe',
-        points: 320,
-        date: now.subtract(const Duration(days: 12)),
-      ),
-      PointsEvent(
-        label: 'Réservation restaurant (concierge)',
-        points: 150,
-        date: now.subtract(const Duration(days: 18)),
-      ),
-      PointsEvent(
-        label: 'Trajet Aéroport Orly → Ritz',
-        points: 680,
-        date: now.subtract(const Duration(days: 25)),
-      ),
-    ];
-  }
+  List<PointsEvent> getPointsHistory(String userId) => const [];
 }

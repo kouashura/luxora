@@ -9,6 +9,7 @@ import '../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../design_system/foundations/spacing/luxora_spacing.dart';
 import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../../../../design_system/layouts/luxora_scaffold.dart';
+import '../../../profile/presentation/providers/profile_provider.dart';
 import '../providers/membership_provider.dart';
 import '../widgets/membership_card.dart';
 import '../widgets/perk_tile.dart';
@@ -42,7 +43,7 @@ class LoyaltyDashboardPage extends ConsumerWidget {
             // ─── Carte membre ─────────────────────────
             MembershipCard(
               membership: membership,
-              memberName: 'Kouassi Shura',
+              memberName: ref.watch(profileProvider).displayName,
             ),
 
             const SizedBox(height: LuxoraSpacing.xxxl),
@@ -110,6 +111,14 @@ class LoyaltyDashboardPage extends ConsumerWidget {
               ),
               child: Column(
                 children: [
+                  if (history.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        'Vos points apparaîtront ici après votre première course.',
+                        style: LuxoraTextStyles.bodySmall,
+                      ),
+                    ),
                   for (var i = 0; i < history.length; i++) ...[
                     PointsHistoryTile(event: history[i]),
                     if (i != history.length - 1)
