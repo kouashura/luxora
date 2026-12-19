@@ -44,7 +44,18 @@ class LuxoraMap extends StatelessWidget {
   final MapController? mapController;
   final LuxoraMapStyle style;
 
+  static const _mapboxToken = String.fromEnvironment('MAPBOX_TOKEN');
+
   String get _tileUrl {
+    // Fonds Mapbox (mêmes données que la carte de suivi), CARTO en secours.
+    if (_mapboxToken.isNotEmpty) {
+      final id = switch (style) {
+        LuxoraMapStyle.voyager => 'streets-v12',
+        LuxoraMapStyle.positron => 'light-v11',
+        LuxoraMapStyle.dark => 'dark-v11',
+      };
+      return 'https://api.mapbox.com/styles/v1/mapbox/$id/tiles/256/{z}/{x}/{y}@2x?access_token=$_mapboxToken';
+    }
     switch (style) {
       case LuxoraMapStyle.voyager:
         // Style clair, rues visibles, proche de Google Maps
@@ -91,7 +102,7 @@ class LuxoraMap extends StatelessWidget {
                 onTap: () {},
               ),
               TextSourceAttribution(
-                'CARTO',
+                _mapboxToken.isNotEmpty ? 'Mapbox' : 'CARTO',
                 onTap: () {},
               ),
             ],
