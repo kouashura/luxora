@@ -188,6 +188,19 @@ service cloud.firestore {
     }
 
     // ─── Chat de course : client et chauffeur de la course uniquement ───
+    // Lieux enregistrés du client (Maison, Bureau…) : privés.
+    match /users/{uid}/saved_places/{pid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'lat', 'lng', 'address', 'note', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+        && request.resource.data.lat is number && request.resource.data.lng is number
+        && request.resource.data.get('address', '') is string
+        && request.resource.data.get('address', '').size() <= 160
+        && request.resource.data.get('note', '') is string
+        && request.resource.data.get('note', '').size() <= 120;
+    }
     match /bookings/{bid}/messages/{mid} {
       allow read: if signedIn() && (
         get(/databases/$(database)/documents/bookings/$(bid)).data.clientId == request.auth.uid

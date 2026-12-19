@@ -6,6 +6,7 @@ import '../../../../core/services/autocomplete_service.dart';
 import '../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../../../design_system/foundations/typography/luxora_text_styles.dart';
 import '../providers/destination_provider.dart';
+import 'saved_places.dart';
 
 /// Liste d'arrêts intermédiaires : ajouter, retirer, réordonner (glisser).
 /// Les [lockedCount] premiers arrêts (déjà atteints) ne peuvent plus bouger.
@@ -238,6 +239,21 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
               ),
             ),
             const SizedBox(height: 12),
+            SavedPlacesBar(onPick: (d) => Navigator.of(context).pop(d)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () async {
+                  final d = await pickOnMap(context, title: widget.title);
+                  if (d != null && context.mounted) Navigator.of(context).pop(d);
+                },
+                icon: const Icon(Icons.pin_drop_outlined, size: 18, color: LuxoraColors.champagne),
+                label: Text(
+                  'Choisir précisément sur la carte',
+                  style: LuxoraTextStyles.bodyMedium.copyWith(color: LuxoraColors.champagne, fontSize: 13),
+                ),
+              ),
+            ),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.all(16),
