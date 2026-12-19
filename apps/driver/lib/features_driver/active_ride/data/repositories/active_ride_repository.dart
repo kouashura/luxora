@@ -216,8 +216,12 @@ class ActiveRideRepository {
     return ActiveRide(
       bookingId: doc.id,
       clientId: data['clientId'] as String? ?? '',
-      clientName: data['clientName'] as String?,
-      clientPhone: data['clientPhone'] as String?,
+      // Course pour un proche : le chauffeur voit et appelle le passager.
+      clientName: (data['passengerName'] as String?) != null
+          ? '${data['passengerName']} (pour ${data['clientName'] ?? 'un client'})'
+          : data['clientName'] as String?,
+      clientPhone: (data['passengerPhone'] as String?) ??
+          data['clientPhone'] as String?,
       pickupAddress: data['pickupAddress'] as String? ??
           data['pickup'] as String? ??
           'Adresse inconnue',
