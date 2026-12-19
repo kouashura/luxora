@@ -49,3 +49,50 @@ const int kMaxStops = 3;
 /// Arrêts intermédiaires choisis, dans l'ordre de passage.
 final selectedStopsProvider =
     StateProvider<List<SelectedDestination>>((ref) => const []);
+
+/// Départ choisi à la main (null = position actuelle du client).
+final chosenPickupProvider =
+    StateProvider<SelectedDestination?>((ref) => null);
+
+/// Passager quand la course est commandée pour un proche.
+class Passenger {
+  const Passenger({required this.name, required this.phone});
+  final String name;
+  final String phone; // format +225XXXXXXXXXX
+}
+
+final passengerProvider = StateProvider<Passenger?>((ref) => null);
+
+/// Position GPS actuelle du client (null si refusée ou indisponible).
+Future<LatLng?> currentGpsPosition() async {
+  try {
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm == LocationPermission.denied ||
+        perm == LocationPermission.deniedForever) {
+      return null;
+    }
+    final pos = await Geolocator.getCurrentPosition(
+      desiredAccuracy: LocationAccuracy.high,
+      timeLimit: const Duration(seconds: 8),
+    );
+    return LatLng(pos.latitude, pos.longitude);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Numéro ivoirien à 10 chiffres -> +225XXXXXXXXXX (null si invalide).
+String? normalizeCiPhone(String raw) {
+  var d = raw.replaceAll(RegExp(r'[^0-9+]'), '');
+  if (d.startsWith('+225')) {
+    d = d.substring(4);
+  } else if (d.startsWith('00225')) {
+    d = d.substring(5);
+  }
+  d = d.replaceAll('+', '');
+  if (!RegExp(r'^(01|05|07|21|25|27)[0-9]{8}$').hasMatch(d)) return null;
+  return '+225$d';
+}

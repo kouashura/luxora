@@ -75,6 +75,8 @@ class BookingNotifier extends StateNotifier<BookingState> {
   void reset() {
     state = const BookingState();
     _ref.read(selectedStopsProvider.notifier).state = const [];
+    _ref.read(chosenPickupProvider.notifier).state = null;
+    _ref.read(passengerProvider.notifier).state = null;
   }
 
   /// Crée la réservation dans Firestore.
@@ -99,6 +101,7 @@ class BookingNotifier extends StateNotifier<BookingState> {
       final dest = _ref.read(selectedDestinationProvider);
       final pick = _ref.read(selectedPickupProvider);
       final stops = _ref.read(selectedStopsProvider);
+      final passenger = _ref.read(passengerProvider);
       final bookingId = await repository.createBooking(
         clientId: uid,
         pickup: state.pickup,
@@ -113,6 +116,11 @@ class BookingNotifier extends StateNotifier<BookingState> {
             : GeoPoint(dest.latLng.latitude, dest.latLng.longitude),
         extraFields: {
           ...?extraFields,
+          if (passenger != null) ...{
+            'forOther': true,
+            'passengerName': passenger.name,
+            'passengerPhone': passenger.phone,
+          },
           if (stops.isNotEmpty)
             'stops': [
               for (final s in stops)
@@ -128,6 +136,23 @@ class BookingNotifier extends StateNotifier<BookingState> {
 
       // Stocke le bookingId dans le state pour le tracking
       state = state.copyWith(bookingId: bookingId);
+      if (passenger != null) {
+        try {
+          await FirebaseFirestore.instance
+              .collection('bookings')
+              .doc('$bookingId')
+              .collection('messages')
+              .add({
+            'senderId': uid,
+            'role': 'client',
+            'text': 'Course commandée pour un proche : ${passenger.name}, '
+                '${passenger.phone}. Merci de l\'appeler à votre arrivée au point de départ.',
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        } catch (e) {
+          debugPrint('message passager: $e');
+        }
+      }
       debugPrint('✅ Booking créé : $bookingId');
       await _ref.read(analyticsServiceProvider).logBookingCreated(
             vehicleId: vehicleId,

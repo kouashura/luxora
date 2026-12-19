@@ -159,6 +159,7 @@ Future<SelectedDestination?> pickPlace(BuildContext context, {String title = 'Re
   return showModalBottomSheet<SelectedDestination>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: LuxoraColors.graphite,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -198,7 +199,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
       }
       setState(() => _loading = true);
       final r = await _service.search(q, onlyCoteDIvoire: true, limit: 8);
-      if (!mounted) return;
+      if (!mounted || _ctrl.text.trim() != q.trim()) return;
       setState(() {
         _results = r;
         _loading = false;
@@ -212,7 +213,9 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + bottom),
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.6,
+        height: (MediaQuery.of(context).size.height - bottom - 80)
+            .clamp(220.0, MediaQuery.of(context).size.height * 0.9)
+            .toDouble(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -255,7 +258,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                   return ListTile(
                     tileColor: LuxoraColors.charcoal,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    leading: const Icon(Icons.place_outlined, color: LuxoraColors.champagne),
+                    leading: Icon(r.isPoi ? Icons.storefront_outlined : Icons.place_outlined, color: LuxoraColors.champagne),
                     title: Text(
                       r.label,
                       maxLines: 2,

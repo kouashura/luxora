@@ -35,6 +35,7 @@ import '../widgets/pause_banner.dart';
 import '../widgets/driver_info_card.dart';
 import '../widgets/ride_route_map.dart';
 import '../widgets/ride_stops_card.dart';
+import '../widgets/nearby_places_sheet.dart';
 
 final _alertServiceProvider = Provider<AlertService>((ref) {
   final service = AlertService();
@@ -209,6 +210,11 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   followDriver: started,
                   bottomPadding: 60,
                   topPadding: 120,
+                  onRefresh: () async {
+                    ref.invalidate(_clientRouteProvider);
+                    await Future<void>.delayed(
+                        const Duration(milliseconds: 1200));
+                  },
                 ),
                 Positioned(
                   top: 16,
@@ -419,6 +425,33 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                     ),
                   ],
 
+                  if (tracking?.bookingId != null &&
+                      const [
+                        'accepted',
+                        'driver_arriving',
+                        'arrived',
+                        'waiting',
+                        'in_progress',
+                      ].contains(status))
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => showNearbyPlaces(
+                          context,
+                          bookingId: tracking!.bookingId!,
+                          origin: driverPos ?? pickup,
+                          stops: tracking.stops,
+                          canAddStop: true,
+                        ),
+                        icon: const Icon(Icons.explore_outlined,
+                            size: 18, color: LuxoraColors.champagne),
+                        label: Text(
+                          'À proximité : restaurant, station, pharmacie…',
+                          style: LuxoraTextStyles.bodySmall.copyWith(
+                              color: LuxoraColors.champagne, fontSize: 12),
+                        ),
+                      ),
+                    ),
                   if (tracking?.bookingId != null)
                     RideStopsCard(
                       bookingId: tracking!.bookingId!,

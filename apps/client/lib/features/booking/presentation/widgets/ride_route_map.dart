@@ -28,6 +28,7 @@ class RideRouteMap extends StatefulWidget {
     this.heading,
     this.progressIndex = 0,
     this.progressPoint,
+    this.onRefresh,
   });
 
   final List<ll.LatLng> route;
@@ -45,6 +46,9 @@ class RideRouteMap extends StatefulWidget {
   /// Tronçon déjà parcouru (grisé) : index sur le tracé + point accroché.
   final int progressIndex;
   final ll.LatLng? progressPoint;
+
+  /// Actualiser (itinéraire, position). Le bouton n'apparaît que si fourni.
+  final Future<void> Function()? onRefresh;
 
   @override
   State<RideRouteMap> createState() => _RideRouteMapState();
@@ -68,6 +72,22 @@ class _RideRouteMapState extends State<RideRouteMap> {
   double _bearing = 0;
   PolylineAnnotation? _done;
   bool _doneBusy = false;
+  bool _refreshing = false;
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      await widget.onRefresh?.call();
+      _sig = '';
+      await _draw();
+      _userMoved = false;
+      await _applyCamera();
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
   static const _geo = ll.Distance();
   static const _styles = [
     'mapbox://styles/mapbox/light-v11',
@@ -462,7 +482,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
         ),
         if (widget.followDriver && !_follow)
           Positioned(
-            top: 140,
+            top: 196,
             right: 16,
             child: SafeArea(
               child: ElevatedButton.icon(
@@ -479,6 +499,34 @@ class _RideRouteMapState extends State<RideRouteMap> {
                   });
                   _applyCamera();
                 },
+              ),
+            ),
+          ),
+        if (widget.onRefresh != null)
+          Positioned(
+            top: 136,
+            right: 16,
+            child: SafeArea(
+              child: Material(
+                color: LuxoraColors.obsidian,
+                shape: const CircleBorder(
+                  side: BorderSide(color: LuxoraColors.champagne),
+                ),
+                child: IconButton(
+                  tooltip: 'Actualiser',
+                  onPressed: _refreshing ? null : _refresh,
+                  icon: _refreshing
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: LuxoraColors.champagne,
+                          ),
+                        )
+                      : const Icon(Icons.refresh_rounded,
+                          color: LuxoraColors.champagne),
+                ),
               ),
             ),
           ),

@@ -62,6 +62,7 @@ class _VehicleSelectionPageState
     final route = await ref.read(_routingServiceProvider).getRoute(
           origin: pickup,
           destination: destination.latLng,
+          via: [for (final s in ref.read(selectedStopsProvider)) s.latLng],
         );
 
     if (!mounted) return;
@@ -70,6 +71,26 @@ class _VehicleSelectionPageState
       _route = route;
       _isLoadingRoute = false;
     });
+    _fitAll();
+  }
+
+  /// Cadre la carte sur tout le trajet (départ, arrêts, destination).
+  void _fitAll() {
+    final dest = ref.read(selectedDestinationProvider);
+    if (dest == null) return;
+    final pts = <LatLng>[
+      ...(_route?.points ?? const <LatLng>[]),
+      ref.read(selectedPickupProvider),
+      for (final s in ref.read(selectedStopsProvider)) s.latLng,
+      dest.latLng,
+    ];
+    if (pts.length < 2) return;
+    try {
+      _mapController.fitCamera(CameraFit.bounds(
+        bounds: LatLngBounds.fromPoints(pts),
+        padding: const EdgeInsets.fromLTRB(40, 40, 40, 60),
+      ));
+    } catch (_) {}
   }
 
   @override
@@ -87,7 +108,13 @@ class _VehicleSelectionPageState
 
     // Points de la polyline : route réelle OU ligne droite en fallback
     final routePoints = _route?.points ??
-        (destination != null ? [pickup, destination.latLng] : <LatLng>[]);
+        (destination != null
+            ? [
+                pickup,
+                for (final s in ref.watch(selectedStopsProvider)) s.latLng,
+                destination.latLng,
+              ]
+            : <LatLng>[]);
 
     return LuxoraScaffold(
         scrollable: false,
@@ -120,6 +147,29 @@ class _VehicleSelectionPageState
                         size: 36,
                       ),
                     ),
+                    for (final (i, s)
+                        in ref.watch(selectedStopsProvider).indexed)
+                      Marker(
+                        point: s.latLng,
+                        width: 26,
+                        height: 26,
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: LuxoraColors.obsidian,
+                            border: Border.all(
+                                color: LuxoraColors.champagne, width: 2),
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: LuxoraTextStyles.caption.copyWith(
+                              color: LuxoraColors.champagne,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
                     if (destination != null)
                       Marker(
                         point: destination.latLng,
@@ -143,6 +193,23 @@ class _VehicleSelectionPageState
                       : [],
                 ),
 
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Material(
+                    color: LuxoraColors.obsidian.withOpacity(0.9),
+                    shape: const CircleBorder(
+                      side: BorderSide(color: LuxoraColors.dividerGold, width: 0.5),
+                    ),
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Actualiser',
+                      onPressed: _isLoadingRoute ? null : _fetchRoute,
+                      icon: const Icon(Icons.refresh_rounded,
+                          size: 18, color: LuxoraColors.champagne),
+                    ),
+                  ),
+                ),
                 // ─── Loading route ─────────────────────────
                 if (_isLoadingRoute)
                   Positioned(

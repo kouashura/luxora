@@ -35,9 +35,17 @@ class _RideConfirmationPageState
   bool _isSubmitting = false;
 
   /// Distance estimée à vol d'oiseau (+30 % de détour) quand l'itinéraire échoue.
-  static double _fallbackKm(LatLng from, LatLng? to) {
+  double _fallbackKm(LatLng from, LatLng? to) {
     if (to == null) return 0;
-    final m = const Distance().as(LengthUnit.Meter, from, to);
+    final pts = [
+      from,
+      for (final s in ref.read(selectedStopsProvider)) s.latLng,
+      to,
+    ];
+    var m = 0.0;
+    for (var i = 1; i < pts.length; i++) {
+      m += const Distance().as(LengthUnit.Meter, pts[i - 1], pts[i]);
+    }
     return m / 1000 * 1.3;
   }
 
@@ -105,7 +113,13 @@ class _RideConfirmationPageState
         .read(bookingProvider.notifier)
         .submitBooking(
           estimatedPrice: estimatedPrice,
-          estimatedDuration: Duration(minutes: 18 + vehicle.eta),
+          estimatedDuration: Duration(
+            minutes: ((ref.read(bookingRouteProvider).valueOrNull?.durationSeconds ??
+                            1080) /
+                        60)
+                    .round() +
+                vehicle.eta,
+          ),
           vehicleId: vehicle.id,
           extraFields: {
             'quotedPrice': quote.total,
@@ -215,6 +229,15 @@ class _RideConfirmationPageState
                           label: 'Départ',
                           value: bookingState.pickup,
                         ),
+                        if (ref.watch(passengerProvider) != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 32, top: 4),
+                            child: Text(
+                              'Pour ${ref.watch(passengerProvider)!.name} · ${ref.watch(passengerProvider)!.phone}',
+                              style: LuxoraTextStyles.caption.copyWith(
+                                  fontSize: 11, color: LuxoraColors.champagne),
+                            ),
+                          ),
                         Padding(
                           padding: const EdgeInsets.only(left: 10),
                           child: Container(
@@ -339,6 +362,16 @@ class _RideConfirmationPageState
                     const SizedBox(height: LuxoraSpacing.md),
                   ],
 
+                  if (ref.watch(selectedStopsProvider).isNotEmpty) ...[
+                    LuxoraCard(
+                      child: Text(
+                        'Prix calculé sur le trajet complet, arrêts compris, dans l\'ordre choisi. '
+                        '3 minutes d\'attente gratuites à chaque arrêt, ensuite l\'attente est facturée.',
+                        style: LuxoraTextStyles.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(height: LuxoraSpacing.md),
+                  ],
                   PriceDetailCard(vehicleId: vehicle.id),
 
                   const SizedBox(height: LuxoraSpacing.md),
