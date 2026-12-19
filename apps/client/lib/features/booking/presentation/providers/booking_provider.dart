@@ -72,7 +72,10 @@ class BookingNotifier extends StateNotifier<BookingState> {
     state = state.copyWith(selectedPreferences: next);
   }
 
-  void reset() => state = const BookingState();
+  void reset() {
+    state = const BookingState();
+    _ref.read(selectedStopsProvider.notifier).state = const [];
+  }
 
   /// Crée la réservation dans Firestore.
   Future<String?> submitBooking({
@@ -95,6 +98,7 @@ class BookingNotifier extends StateNotifier<BookingState> {
       final repository = _ref.read(bookingRepositoryFirestoreProvider);
       final dest = _ref.read(selectedDestinationProvider);
       final pick = _ref.read(selectedPickupProvider);
+      final stops = _ref.read(selectedStopsProvider);
       final bookingId = await repository.createBooking(
         clientId: uid,
         pickup: state.pickup,
@@ -107,7 +111,19 @@ class BookingNotifier extends StateNotifier<BookingState> {
         destinationLocation: dest == null
             ? null
             : GeoPoint(dest.latLng.latitude, dest.latLng.longitude),
-        extraFields: extraFields,
+        extraFields: {
+          ...?extraFields,
+          if (stops.isNotEmpty)
+            'stops': [
+              for (final s in stops)
+                {
+                  'label': s.label,
+                  'lat': s.latLng.latitude,
+                  'lng': s.latLng.longitude,
+                  'status': 'pending',
+                },
+            ],
+        },
       );
 
       // Stocke le bookingId dans le state pour le tracking

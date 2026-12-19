@@ -11,6 +11,7 @@ const P = {
   freeWait: 3, waitRate: 500, maxWaitBilled: 30,
   freePause: 5, pauseRate: 500, maxPauseMin: 120,
   arrivalTolerance: 150, partialMinShare: 0.25, rounding: 50,
+  freeStopWait: 3, maxStopWaitBilled: 15,
 };
 const CLASS = { berline: 1.8, suv: 2.3, van: 2.6, limousine: 3.5, prestige: 3.0 };
 
@@ -42,11 +43,13 @@ function quote(km, min, mult, surge) {
 }
 
 // Distance de référence calculée par le serveur (jamais celle du client).
-async function refRoute(a, b) {
-  if (MAPBOX) {
+// Accepte des arrêts : refRoute(départ, arrêt1, arrêt2, destination).
+async function refRoute(...pts) {
+  pts = pts.filter(Boolean);
+  if (MAPBOX && pts.length >= 2 && pts.length <= 25) {
     try {
       const url = "https://api.mapbox.com/directions/v5/mapbox/driving-traffic/" +
-        `${a.lng},${a.lat};${b.lng},${b.lat}?overview=false&access_token=${MAPBOX}`;
+        pts.map((p) => `${p.lng},${p.lat}`).join(";") + `?overview=false&access_token=${MAPBOX}`;
       const r = await fetch(url);
       if (r.ok) {
         const rt = ((await r.json()).routes || [])[0];
@@ -54,8 +57,29 @@ async function refRoute(a, b) {
       }
     } catch (_) {}
   }
-  const km = (haversine(a, b) / 1000) * 1.3;
+  let m = 0;
+  for (let i = 1; i < pts.length; i++) m += haversine(pts[i - 1], pts[i]);
+  const km = (m / 1000) * 1.3;
   return { km, min: (km / 20) * 60, src: "estimate" };
+}
+
+// Arrêts intermédiaires d'une course (3 au maximum), avec leurs coordonnées.
+function stopsOf(b) {
+  const a = Array.isArray(b && b.stops) ? b.stops.slice(0, 3) : [];
+  return a.map((s) => ({ ...s, pt: ll(s) })).filter((s) => s.pt);
+}
+
+// Attente aux arrêts : 3 minutes gratuites par arrêt, puis le tarif d'attente (15 min facturées au plus).
+function stopsWaitOf(b, now) {
+  let minutes = 0, cost = 0;
+  for (const s of stopsOf(b)) {
+    const a = Number(s.arrivedAt) || 0;
+    if (!a) continue;
+    const m = Math.max(0, Math.floor(((Number(s.leftAt) || now) - a) / 60000));
+    minutes += m;
+    cost += Math.min(Math.max(0, m - P.freeStopWait), P.maxStopWaitBilled) * P.waitRate;
+  }
+  return { minutes, cost };
 }
 
 function partialFare(fullPrice, plannedKm, remainingM, traveledM) {
@@ -111,7 +135,11 @@ export default function mountRides(app, { admin, db }) {
 
       // Appel réseau HORS transaction (une transaction peut être rejouée).
       const pickup = ll(p.pickupLocation), dest0 = ll(p.destinationLocation);
-      const ref = pickup && dest0 ? await refRoute(pickup, dest0) : null;
+      // Trajet prévu (tous les arrêts) et trajet réellement fait (arrêts effectués seulement).
+      const allStops = stopsOf(p), doneStops = allStops.filter((s) => s.status === "done");
+      const refAll = pickup && dest0 ? await refRoute(pickup, ...allStops.map((s) => s.pt), dest0) : null;
+      const ref = refAll && doneStops.length < allStops.length
+        ? await refRoute(pickup, ...doneStops.map((s) => s.pt), dest0) : refAll;
 
       const out = await db.runTransaction(async (tx) => {
         const bs = await tx.get(bRef);
@@ -139,6 +167,14 @@ export default function mountRides(app, { admin, db }) {
         let price = Number(b.estimatedPrice) || 0;
         if (price <= 0) throw fail(422, "no_price");
 
+        // 0) Arrêts prévus mais non effectués : prix ramené au trajet réellement fait.
+        let stopsAdjusted = false;
+        if (refAll && ref && ref !== refAll) {
+          const m0 = multiplierFor(b.vehicleId);
+          const qa = quote(refAll.km, refAll.min, m0, 1), qd = quote(ref.km, ref.min, m0, 1);
+          if (qa > 0 && qd < qa) { price = roundStep((price * qd) / qa, P.roundTo); stopsAdjusted = true; }
+        }
+
         // 1) Prix annoncé : ramené dans la fourchette calculée par le serveur.
         let adjusted = false;
         if (ref) {
@@ -160,9 +196,9 @@ export default function mountRides(app, { admin, db }) {
         }
 
         // 3) Attente et pause avec le barème du serveur.
-        const w = waitingOf(b, now, freeWait), ps = pauseOf(b, now);
+        const w = waitingOf(b, now, freeWait), ps = pauseOf(b, now), sw = stopsWaitOf(b, now);
         const tollCost = tollCostOf(b);
-        const finalPrice = price + w.cost + ps.cost + tollCost;
+        const finalPrice = price + w.cost + ps.cost + sw.cost + tollCost;
         // Pas de commission sur le péage : le chauffeur l'a payé au guichet.
         const commission = Math.round((finalPrice - tollCost) * rate);
 
@@ -172,6 +208,8 @@ export default function mountRides(app, { admin, db }) {
         tx.update(bRef, {
           status: "completed", completedAt: FV.serverTimestamp(),
           waitingMinutes: w.minutes, waitingCost: w.cost,
+          stopsWaitMinutes: sw.minutes, stopsWaitCost: sw.cost,
+          ...(stopsAdjusted ? { stopsAdjusted: true } : {}),
           pauseSeconds: ps.seconds, pauseCost: ps.cost, pausedAt: FV.delete(),
           finalPrice, commissionAmount: commission, commissionRate: rate,
           tollCost, serverPriced: true, priceAdjusted: adjusted, pricingVersion: 2,
@@ -197,3 +235,5 @@ export default function mountRides(app, { admin, db }) {
     }
   });
 }
+
+export { refRoute, quote, multiplierFor, roundStep, ll, haversine, P };

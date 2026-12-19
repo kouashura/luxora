@@ -16,6 +16,7 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/booking_provider.dart';
 import '../providers/destination_provider.dart';
 import '../widgets/booking_progress.dart';
+import '../widgets/stops_editor.dart';
 
 final _autocompleteServiceProvider = Provider<AutocompleteService>((ref) {
   return AutocompleteService();
@@ -131,7 +132,7 @@ class _DestinationEntryPageState extends ConsumerState<DestinationEntryPage> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Indiquez votre point de départ et votre destination.',
+            'Indiquez votre départ, vos arrêts éventuels (3 au maximum) et votre destination.',
             style: LuxoraTextStyles.bodyMedium,
           ),
 
@@ -145,7 +146,14 @@ class _DestinationEntryPageState extends ConsumerState<DestinationEntryPage> {
             textInputAction: TextInputAction.next,
           ),
 
-          const SizedBox(height: LuxoraSpacing.lg),
+          const SizedBox(height: 8),
+
+          StopsEditor(
+            stops: ref.watch(selectedStopsProvider),
+            onChanged: (v) => ref.read(selectedStopsProvider.notifier).state = v,
+          ),
+
+          const SizedBox(height: 8),
 
           LuxoraTextField(
             controller: _destinationCtrl,

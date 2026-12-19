@@ -223,6 +223,22 @@ class _RideConfirmationPageState
                             color: LuxoraColors.dividerGold,
                           ),
                         ),
+                        for (final (i, s)
+                            in ref.watch(selectedStopsProvider).indexed) ...[
+                          _ItineraryRow(
+                            icon: Icons.flag_outlined,
+                            label: 'Arrêt ${i + 1}',
+                            value: s.label,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 10),
+                            child: Container(
+                              width: 0.5,
+                              height: 18,
+                              color: LuxoraColors.dividerGold,
+                            ),
+                          ),
+                        ],
                         _ItineraryRow(
                           icon: Icons.location_on_outlined,
                           label: 'Destination',

@@ -34,6 +34,7 @@ import '../widgets/ride_timeline.dart';
 import '../widgets/pause_banner.dart';
 import '../widgets/driver_info_card.dart';
 import '../widgets/ride_route_map.dart';
+import '../widgets/ride_stops_card.dart';
 
 final _alertServiceProvider = Provider<AlertService>((ref) {
   final service = AlertService();
@@ -46,10 +47,14 @@ final _routingServiceProvider = Provider<RoutingService>((ref) {
 });
 
 final _clientRouteProvider = FutureProvider.autoDispose
-    .family<RouteResult?, (double, double, double, double)>((ref, k) {
+    .family<RouteResult?, (double, double, double, double, String)>((ref, k) {
   return ref.watch(_routingServiceProvider).getRoute(
         origin: LatLng(k.$1, k.$2),
         destination: LatLng(k.$3, k.$4),
+        via: [
+          for (final p in k.$5.split('|').where((e) => e.isNotEmpty))
+            LatLng(double.parse(p.split(',')[0]), double.parse(p.split(',')[1])),
+        ],
       );
 });
 
@@ -148,6 +153,17 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         status == 'waiting';
     final LatLng? origin = (started || beforePickup) ? driverPos : pickup;
     final LatLng? target = beforePickup ? pickup : destination?.latLng;
+    // Arrêts encore à faire : l'itinéraire et la carte passent par eux.
+    final pendingStops = [
+      for (final s in tracking?.stops ?? const <Map<String, dynamic>>[])
+        if (s['status'] != 'done' && s['lat'] is num && s['lng'] is num)
+          LatLng((s['lat'] as num).toDouble(), (s['lng'] as num).toDouble()),
+    ];
+    final viaKey = beforePickup
+        ? ''
+        : pendingStops
+            .map((p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}')
+            .join('|');
     final routeAsync = (origin == null || target == null)
         ? null
         : ref.watch(_clientRouteProvider((
@@ -155,6 +171,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
             double.parse(origin.longitude.toStringAsFixed(3)),
             double.parse(target.latitude.toStringAsFixed(5)),
             double.parse(target.longitude.toStringAsFixed(5)),
+            viaKey,
           )));
     final liveRoute = routeAsync?.valueOrNull ?? _route;
     final freshPts = routeAsync?.valueOrNull?.points;
@@ -183,6 +200,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   congestion: _lastCongestion,
                   markers: [
                     RouteMarker(pickup),
+                    for (final p in pendingStops) RouteMarker(p),
                     if (destination != null)
                       RouteMarker(destination.latLng, filled: true),
                   ],
@@ -400,6 +418,13 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                       ),
                     ),
                   ],
+
+                  if (tracking?.bookingId != null)
+                    RideStopsCard(
+                      bookingId: tracking!.bookingId!,
+                      status: status,
+                      stops: tracking.stops,
+                    ),
 
                   if (status == 'pending' ||
                       status == 'accepted' ||

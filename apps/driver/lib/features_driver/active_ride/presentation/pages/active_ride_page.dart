@@ -30,6 +30,7 @@ import '../widgets/ride_actions_bar.dart';
 import '../widgets/pause_widgets.dart';
 import '../widgets/cancel_widgets.dart';
 import '../widgets/confirm_complete.dart';
+import '../widgets/stop_actions.dart';
 import '../../../../../core/services/providers/driver_location_providers.dart';
 import '../../data/repositories/active_ride_repository.dart';
 
@@ -500,8 +501,12 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
       _statusKey = ride.status;
     }
     final from = _routeFrom!;
-    final LatLng? to =
-        toPickup ? ride.pickupLatLng : ride.destinationLatLng;
+    // En course : d'abord le prochain arrêt, puis la destination.
+    final nextStop =
+        ride.status == ActiveRideStatus.inProgress ? ride.nextStop : null;
+    final LatLng? to = toPickup
+        ? ride.pickupLatLng
+        : (nextStop?.latLng ?? ride.destinationLatLng);
 
     final nav = to == null ? null : ref.watch(navigationProvider(to));
 
@@ -574,8 +579,11 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
         ride.status == ActiveRideStatus.waiting;
     final inTrip = ride.status == ActiveRideStatus.inProgress;
     final routing = toPickup || inTrip;
-    final target =
-        (toPickup || atPickup) ? ride.pickupAddress : ride.destinationAddress;
+    final target = (toPickup || atPickup)
+        ? ride.pickupAddress
+        : (nextStop != null
+            ? 'Arrêt ${ride.nextStopIndex + 1} : ${nextStop.label}'
+            : ride.destinationAddress);
     final loadingRoute = (nav?.loading ?? false) && _lastRoute.isEmpty;
     final durationText = (nav?.route != null ? nav!.durationText : null) ??
         (!toPickup && ride.durationMin != null ? '${ride.durationMin} min' : null);
@@ -594,7 +602,14 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
           child: RideRouteMap(
             route: _lastRoute,
             congestion: _lastCongestion,
-            markers: [if (to != null) RouteMarker(to)],
+            markers: [
+              if (to != null) RouteMarker(to),
+              if (nextStop != null)
+                for (final s in ride.stops)
+                  if (!s.done && s != nextStop) RouteMarker(s.latLng),
+              if (nextStop != null && ride.destinationLatLng != null)
+                RouteMarker(ride.destinationLatLng!, filled: true),
+            ],
             driverPosition: nav?.snapped ?? ride.driverLatLng,
             progressIndex: nav?.snapIndex ?? 0,
             progressPoint: nav?.snapped,
@@ -691,7 +706,11 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
   }) {
     final title = toPickup
         ? 'Vers le client'
-        : (inTrip ? 'Vers la destination' : 'Au départ');
+        : (inTrip
+            ? (ride.nextStop != null
+                ? 'Vers l\'arrêt ${ride.nextStopIndex + 1} sur ${ride.stops.length}'
+                : 'Vers la destination')
+            : 'Au départ');
     final subtitle = routing
         ? [distanceText, if (etaText != null) 'Arrivée $etaText']
             .whereType<String>()
@@ -1057,7 +1076,19 @@ class _FloatingRideAction extends ConsumerWidget {
     late final String label;
     late final IconData icon;
     late final Future<void> Function() action;
-    if (st == ActiveRideStatus.inProgress) {
+    final stop = st == ActiveRideStatus.inProgress ? ride.nextStop : null;
+    if (stop != null) {
+      final n = ride.nextStopIndex + 1;
+      if (stop.arrivedAt == null) {
+        label = 'Arrivé à l\'arrêt $n';
+        icon = Icons.flag_rounded;
+        action = () => stopProgress(context, ride.bookingId, 'arrive');
+      } else {
+        label = 'Repartir de l\'arrêt $n';
+        icon = Icons.play_arrow_rounded;
+        action = () => stopProgress(context, ride.bookingId, 'leave');
+      }
+    } else if (st == ActiveRideStatus.inProgress) {
       label = 'Terminer la course';
       icon = Icons.check_rounded;
       action = () async {

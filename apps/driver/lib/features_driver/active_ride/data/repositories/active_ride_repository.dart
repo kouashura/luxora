@@ -184,6 +184,24 @@ class ActiveRideRepository {
     return null;
   }
 
+  List<RideStop> _stops(dynamic v) {
+    if (v is! List) return const [];
+    final out = <RideStop>[];
+    for (final s in v) {
+      if (s is! Map) continue;
+      final p = _ll(s);
+      if (p == null) continue;
+      final at = s['arrivedAt'];
+      out.add(RideStop(
+        label: (s['label'] as String?) ?? 'Arrêt',
+        latLng: p,
+        done: s['status'] == 'done',
+        arrivedAt: at is num ? DateTime.fromMillisecondsSinceEpoch(at.toInt()) : null,
+      ));
+    }
+    return out;
+  }
+
   ActiveRide _fromDoc(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
     final destKeys = data.keys
@@ -226,6 +244,7 @@ class ActiveRideRepository {
                   (data['destinationLng'] as num).toDouble())
               : null),
       driverLatLng: _ll(data['driverLocation']),
+      stops: _stops(data['stops']),
       preferences: ((data['preferences'] as List?) ?? const [])
           .map((e) => e.toString())
           .toList(),

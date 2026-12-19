@@ -48,11 +48,14 @@ class RoutingService {
     required LatLng origin,
     required LatLng destination,
     String costing = 'auto',
+    List<LatLng> via = const [],
   }) async {
     try {
+      final coords = [origin, ...via, destination]
+          .map((p) => '${p.longitude},${p.latitude}')
+          .join(';');
       final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'
-          '${origin.longitude},${origin.latitude};'
-          '${destination.longitude},${destination.latitude}'
+          '$coords'
           '?geometries=polyline6&overview=full&annotations=congestion&access_token=$_token';
       final response = await _client.get(Uri.parse(url));
       if (response.statusCode != 200) {
@@ -67,8 +70,12 @@ class RoutingService {
       List<String> cong = const [];
       try {
         final legs = r['legs'] as List;
-        final ann = (legs[0] as Map)['annotation'] as Map?;
-        cong = ((ann?['congestion'] as List?) ?? []).cast<String>();
+        final all = <String>[];
+        for (final leg in legs) {
+          final ann = (leg as Map)['annotation'] as Map?;
+          all.addAll(((ann?['congestion'] as List?) ?? []).cast<String>());
+        }
+        cong = all;
       } catch (_) {}
       return RouteResult(
         congestion: cong,

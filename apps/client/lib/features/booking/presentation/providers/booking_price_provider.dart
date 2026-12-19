@@ -15,7 +15,12 @@ final bookingRouteProvider =
   final pickup = ref.watch(selectedPickupProvider);
   final dest = ref.watch(selectedDestinationProvider);
   if (dest == null) return null;
-  return RoutingService().getRoute(origin: pickup, destination: dest.latLng);
+  final stops = ref.watch(selectedStopsProvider);
+  return RoutingService().getRoute(
+    origin: pickup,
+    destination: dest.latLng,
+    via: [for (final s in stops) s.latLng],
+  );
 });
 
 /// Prix en FCFA pour une gamme (null tant que l'itineraire est inconnu).

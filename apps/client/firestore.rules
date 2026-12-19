@@ -106,7 +106,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.clientId == request.auth.uid
         && request.resource.data.status == 'pending'
-        && createClean();
+        && createClean()
+        && request.resource.data.get('stops', []).size() <= 3;
 
       allow update: if signedIn() && (
 
@@ -123,7 +124,8 @@ service cloud.firestore {
             'endedEarly', 'billedDistanceM', 'serverPriced', 'priceAdjusted',
             'waitingCost', 'waitingMinutes',
             'pauseCost', 'pauseSeconds', 'pausedAt',
-            'declinedBy', 'createdAt', 'ratingCounted', 'tollsPassed', 'tollCost'
+            'declinedBy', 'createdAt', 'ratingCounted',
+            'stops', 'stopsVersion', 'stopsWaitCost', 'stopsWaitMinutes', 'stopsAdjusted', 'tollsPassed', 'tollCost'
           ])
           && (!('ratingCounted' in resource.data)
               || !changed().hasAny(['rating', 'ratedAt']))
@@ -145,7 +147,8 @@ service cloud.firestore {
             'waitingCost', 'pauseCost',
             'freeWaitMinutes', 'waitPerMinute', 'freePauseMinutes', 'pausePerMinute',
             'pricingVersion', 'serverPriced', 'priceAdjusted', 'completedAt',
-            'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt', 'ratingCounted', 'tollsPassed', 'tollCost'
+            'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt', 'ratingCounted',
+            'stops', 'stopsVersion', 'stopsWaitCost', 'stopsWaitMinutes', 'stopsAdjusted', 'tollsPassed', 'tollCost'
           ])
           && (!changed().hasAny(['status'])
               || request.resource.data.status != 'completed'))

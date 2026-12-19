@@ -34,6 +34,7 @@ class ActiveRide extends Equatable {
     this.destinationLatLng,
     this.driverLatLng,
     this.preferences = const [],
+    this.stops = const [],
   });
 
   final String bookingId;
@@ -65,6 +66,19 @@ class ActiveRide extends Equatable {
   final LatLng? driverLatLng;
   final List<String> preferences;
 
+  /// Arrêts intermédiaires, dans l'ordre.
+  final List<RideStop> stops;
+
+  /// Prochain arrêt à faire (null si tous faits ou aucun).
+  RideStop? get nextStop {
+    for (final s in stops) {
+      if (!s.done) return s;
+    }
+    return null;
+  }
+
+  int get nextStopIndex => stops.indexWhere((s) => !s.done);
+
   ActiveRide withDestination(LatLng d) => ActiveRide(
         bookingId: bookingId,
         clientId: clientId,
@@ -85,6 +99,7 @@ class ActiveRide extends Equatable {
         destinationLatLng: d,
         driverLatLng: driverLatLng,
         preferences: preferences,
+        stops: stops,
       );
 
   @override
@@ -96,5 +111,24 @@ class ActiveRide extends Equatable {
         pickupLatLng,
         destinationLatLng,
         driverLatLng,
+        stops,
       ];
+}
+
+/// Arrêt intermédiaire d'une course.
+class RideStop extends Equatable {
+  const RideStop({
+    required this.label,
+    required this.latLng,
+    this.done = false,
+    this.arrivedAt,
+  });
+
+  final String label;
+  final LatLng latLng;
+  final bool done;
+  final DateTime? arrivedAt;
+
+  @override
+  List<Object?> get props => [label, latLng, done, arrivedAt];
 }

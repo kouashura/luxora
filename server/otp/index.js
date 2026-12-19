@@ -14,6 +14,7 @@ import mountAgentKyc from "./agentkyc.js";
 import mountWavePages from "./wavepages.js";
 import mountRides from "./rides.js";
 import mountLoyalty from "./loyalty.js";
+import mountStops from "./stops.js";
 import mountDispatch from "./dispatch.js";
 import mountShare from "./share.js";
 
@@ -257,6 +258,7 @@ mountContactCopy(app, { admin, db });
 mountPush(app, { admin, db });
 mountShare(app, { admin, db });
 mountLoyalty(app, { admin, db });
+mountStops(app, { admin, db });
 mountRides(app, { admin, db });
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));

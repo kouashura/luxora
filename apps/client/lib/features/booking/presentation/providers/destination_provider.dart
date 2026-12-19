@@ -42,3 +42,10 @@ Future<void> refreshPickupFromGps(WidgetRef ref) async {
         LatLng(pos.latitude, pos.longitude);
   } catch (_) {}
 }
+
+/// Nombre maximum d'arrêts entre le départ et la destination.
+const int kMaxStops = 3;
+
+/// Arrêts intermédiaires choisis, dans l'ordre de passage.
+final selectedStopsProvider =
+    StateProvider<List<SelectedDestination>>((ref) => const []);

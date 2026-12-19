@@ -29,6 +29,7 @@ class BookingTrackingState extends Equatable {
     this.distanceKm,
     this.durationMin,
     this.updatedAt,
+    this.stops = const [],
   });
 
   final String? bookingId;
@@ -73,6 +74,9 @@ class BookingTrackingState extends Equatable {
   final int? durationMin;
   final DateTime? updatedAt;
 
+  /// Arrêts intermédiaires (label, lat, lng, status, arrivedAt).
+  final List<Map<String, dynamic>> stops;
+
   bool get isAccepted => status == 'accepted';
   bool get isDriverArriving => status == 'driver_arriving';
   bool get isArrived => status == 'arrived';
@@ -115,6 +119,8 @@ class BookingTrackingState extends Equatable {
         waitingCost,
         pausedAt,
         pauseSeconds,
+        stops,
+        estimatedPrice,
       ];
 }
 
@@ -162,6 +168,10 @@ BookingTrackingState? _mapBookingSnap(
     distanceKm: (data['distanceKm'] as num?)?.toDouble(),
     durationMin: (data['durationMin'] as num?)?.toInt(),
     updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
+    stops: ((data['stops'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m))
+        .toList(),
   );
 }
 
