@@ -46,6 +46,43 @@ class RidesApi {
     );
   }
 
+  /// Démarrage de la course avec le code de départ donné par le client.
+  Future<void> start(String bookingId, String pin) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Non connecté.');
+    final token = await user.getIdToken();
+    final res = await http
+        .post(
+          Uri.parse('$_base/rides/start'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'bookingId': bookingId, 'pin': pin}),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode == 200) return;
+    var body = <String, dynamic>{};
+    try {
+      body = (jsonDecode(res.body) as Map).cast<String, dynamic>();
+    } catch (_) {}
+    final code = body['error']?.toString() ?? 'server_error';
+    if (code == 'bad_pin') {
+      final left = body['left'];
+      throw StateError(left is num
+          ? 'Code incorrect. Encore $left essai${left > 1 ? 's' : ''}.'
+          : 'Code incorrect.');
+    }
+    if (code == 'pin_locked') {
+      throw StateError(
+          'Trop d\'erreurs. Réessayez dans ${body['wait'] ?? 10} min ou contactez le support.');
+    }
+    if (code == 'not_arrived') {
+      throw StateError('Signalez d\'abord votre arrivée au point de départ.');
+    }
+    throw StateError(_human(code));
+  }
+
   String _human(String code) {
     switch (code) {
       case 'not_in_progress':

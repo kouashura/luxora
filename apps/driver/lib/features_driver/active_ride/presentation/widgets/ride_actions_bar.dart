@@ -6,6 +6,7 @@ import '../../../../../design_system/foundations/colors/luxora_colors.dart';
 import '../../domain/entities/active_ride.dart';
 import '../providers/active_ride_provider.dart';
 import 'confirm_complete.dart';
+import 'start_pin.dart';
 
 class RideActionsBar extends ConsumerWidget {
   const RideActionsBar({super.key, required this.ride});
@@ -61,24 +62,14 @@ class RideActionsBar extends ConsumerWidget {
         return LuxoraPrimaryButton(
           label: 'Démarrer la course',
           icon: Icons.play_arrow_rounded,
-          onPressed: () async {
-            await ref.read(rideFlowProvider.notifier).updateStatus(
-                  bookingId: ride.bookingId,
-                  status: ActiveRideStatus.inProgress,
-                );
-          },
+          onPressed: () => startRideWithPin(context, ref, ride.bookingId),
         );
 
       case ActiveRideStatus.waiting:
         return LuxoraPrimaryButton(
           label: 'Démarrer la course',
           icon: Icons.play_arrow_rounded,
-          onPressed: () async {
-            await ref.read(rideFlowProvider.notifier).updateStatus(
-                  bookingId: ride.bookingId,
-                  status: ActiveRideStatus.inProgress,
-                );
-          },
+          onPressed: () => startRideWithPin(context, ref, ride.bookingId),
         );
       case ActiveRideStatus.inProgress:
         return LuxoraPrimaryButton(

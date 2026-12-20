@@ -125,7 +125,8 @@ service cloud.firestore {
             'waitingCost', 'waitingMinutes',
             'pauseCost', 'pauseSeconds', 'pausedAt',
             'declinedBy', 'createdAt', 'ratingCounted',
-            'stops', 'stopsVersion', 'stopsWaitCost', 'stopsWaitMinutes', 'stopsAdjusted', 'tollsPassed', 'tollCost'
+            'stops', 'stopsVersion', 'stopsWaitCost', 'stopsWaitMinutes', 'stopsAdjusted', 'tollsPassed', 'tollCost',
+            'startedAt', 'pinVerified'
           ])
           && (!('ratingCounted' in resource.data)
               || !changed().hasAny(['rating', 'ratedAt']))
@@ -148,10 +149,12 @@ service cloud.firestore {
             'freeWaitMinutes', 'waitPerMinute', 'freePauseMinutes', 'pausePerMinute',
             'pricingVersion', 'serverPriced', 'priceAdjusted', 'completedAt',
             'rating', 'ratedAt', 'paid', 'paidAt', 'createdAt', 'ratingCounted',
-            'stops', 'stopsVersion', 'stopsWaitCost', 'stopsWaitMinutes', 'stopsAdjusted', 'tollsPassed', 'tollCost'
+            'stops', 'stopsVersion', 'stopsWaitCost', 'stopsWaitMinutes', 'stopsAdjusted', 'tollsPassed', 'tollCost',
+            'startedAt', 'pinVerified'
           ])
+          // Démarrage (code de départ) et clôture : seulement par le serveur.
           && (!changed().hasAny(['status'])
-              || request.resource.data.status != 'completed'))
+              || !(request.resource.data.status in ['completed', 'in_progress'])))
 
         ||
 
@@ -200,6 +203,10 @@ service cloud.firestore {
         && request.resource.data.get('address', '').size() <= 160
         && request.resource.data.get('note', '') is string
         && request.resource.data.get('note', '').size() <= 120;
+    }
+    // Codes de départ : lus et écrits uniquement par le serveur.
+    match /bookingSecrets/{id} {
+      allow read, write: if false;
     }
     match /bookings/{bid}/messages/{mid} {
       allow read: if signedIn() && (

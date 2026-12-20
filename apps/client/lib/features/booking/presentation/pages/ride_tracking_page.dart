@@ -35,6 +35,7 @@ import '../widgets/pause_banner.dart';
 import '../widgets/driver_info_card.dart';
 import '../widgets/ride_route_map.dart';
 import '../widgets/ride_stops_card.dart';
+import '../widgets/ride_pin_card.dart';
 import '../widgets/nearby_places_sheet.dart';
 
 final _alertServiceProvider = Provider<AlertService>((ref) {
@@ -299,6 +300,13 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                       otherName: tracking?.driverName,
                       otherPhone: tracking?.driverPhone,
                     ),
+                  ],
+
+                  if (tracking?.bookingId != null &&
+                      const ['accepted', 'driver_arriving', 'arrived', 'waiting']
+                          .contains(status)) ...[
+                    const SizedBox(height: LuxoraSpacing.md),
+                    RidePinCard(bookingId: tracking!.bookingId!),
                   ],
 
                   // ─── Chrono d'attente ────────────────
@@ -633,7 +641,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.directions_car_filled_rounded, size: 40),
         title: const Text('Votre chauffeur est là'),
-        content: const Text('Il vous attend au point de prise en charge.'),
+        content: const Text('Il vous attend au point de prise en charge. Donnez-lui votre code de départ en montant.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
