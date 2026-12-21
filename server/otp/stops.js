@@ -125,5 +125,63 @@ export default function mountStops(app, { admin, db }) {
     res.json({ ok: true, ...out });
   }));
 
-  console.log("stops: actif");
+
+  // ─── Détection automatique des arrêts (position GPS du chauffeur) ───
+  // Arrivée : chauffeur à moins de STOP_ARRIVE_M (80 m) de l'arrêt suivant.
+  // Départ : chauffeur à plus de STOP_LEAVE_M (200 m) après au moins 30 s sur place.
+  // Les boutons du chauffeur restent disponibles en secours. Coupure : STOP_AUTO=0.
+  const AUTO = process.env.STOP_AUTO !== "0";
+  const ARRIVE_M = Number(process.env.STOP_ARRIVE_M || 80);
+  const LEAVE_M = Number(process.env.STOP_LEAVE_M || 200);
+  const MIN_DWELL_MS = 30000;
+  const autoBusy = new Set();
+  async function autoStop(ref) {
+    if (autoBusy.has(ref.id)) return;
+    autoBusy.add(ref.id);
+    try {
+      const done = await db.runTransaction(async (tx) => {
+        const b = (await tx.get(ref)).data();
+        if (!b || b.status !== "in_progress") return null;
+        const stops = (Array.isArray(b.stops) ? b.stops : []).map((s) => ({ ...s }));
+        const i = stops.findIndex((s) => s && s.status !== "done");
+        if (i < 0) return null;
+        const dl = ll(b.driverLocation), at = tsMs(b.driverLocationUpdatedAt), now = Date.now();
+        const s = stops[i], pt = ll(s);
+        if (!dl || !pt || !at || now - at > 120000) return null;
+        const d = haversine(dl, pt);
+        let what;
+        if (!s.arrivedAt) {
+          if (d > ARRIVE_M) return null;
+          s.arrivedAt = now;
+          s.autoArrived = true;
+          what = "arrivé";
+        } else {
+          if (d < LEAVE_M || now - Number(s.arrivedAt) < MIN_DWELL_MS) return null;
+          s.status = "done";
+          s.leftAt = now;
+          s.autoLeft = true;
+          what = "reparti";
+        }
+        tx.update(ref, { stops, stopsVersion: (b.stopsVersion || 0) + 1, updatedAt: FV.serverTimestamp() });
+        return `${i + 1} ${what} (${Math.round(d)} m)`;
+      });
+      if (done) console.log("stops auto", ref.id.slice(0, 6), "arrêt", done);
+    } catch (e) {
+      console.error("stops auto", ref.id.slice(0, 6), e.message);
+    } finally {
+      autoBusy.delete(ref.id);
+    }
+  }
+  if (AUTO) {
+    db.collection("bookings").where("status", "==", "in_progress").onSnapshot(
+      (snap) => snap.docChanges().forEach((c) => {
+        if (c.type === "removed") return;
+        const b = c.doc.data();
+        if (Array.isArray(b.stops) && b.stops.some((s) => s && s.status !== "done")) autoStop(c.doc.ref);
+      }),
+      (err) => console.error("stops auto: écoute", err.message),
+    );
+  }
+
+  console.log("stops: actif", AUTO ? "(détection auto)" : "");
 }
