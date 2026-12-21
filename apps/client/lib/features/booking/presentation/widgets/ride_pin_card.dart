@@ -28,6 +28,8 @@ class _RidePinCardState extends ConsumerState<RidePinCard> {
   String? _pin;
   bool _loading = false;
   bool _failed = false;
+  bool _waSent = false;
+  bool _sending = false;
 
   @override
   void initState() {
@@ -52,7 +54,9 @@ class _RidePinCardState extends ConsumerState<RidePinCard> {
           )
           .timeout(const Duration(seconds: 20));
       if (r.statusCode != 200) throw StateError('http ${r.statusCode}');
-      final pin = (jsonDecode(r.body) as Map<String, dynamic>)['pin'] as String?;
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      final pin = body['pin'] as String?;
+      if (body['waSent'] == true && mounted) setState(() => _waSent = true);
       if (pin == null) throw StateError('pin');
       _cache[widget.bookingId] = pin;
       if (mounted) setState(() => _pin = pin);
@@ -63,7 +67,43 @@ class _RidePinCardState extends ConsumerState<RidePinCard> {
     }
   }
 
+  /// Envoi par le serveur Luxora (modèle WhatsApp), sinon par le WhatsApp du téléphone.
   Future<void> _sendToPassenger(Passenger p) async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token != null) {
+        final r = await http
+            .post(
+              Uri.parse('$_api/rides/pin/whatsapp'),
+              headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+              body: jsonEncode({'bookingId': widget.bookingId}),
+            )
+            .timeout(const Duration(seconds: 20));
+        if (!mounted) return;
+        if (r.statusCode == 200) {
+          setState(() => _waSent = true);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Code envoyé à ${p.name} par WhatsApp.')),
+          );
+          return;
+        }
+        if (r.statusCode == 429) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Code déjà envoyé il y a moins de 2 minutes.')),
+          );
+          return;
+        }
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+    if (mounted) await _sendWithPhone(p);
+  }
+
+  Future<void> _sendWithPhone(Passenger p) async {
     final number = p.phone.replaceAll('+', '');
     final text = Uri.encodeComponent(
       'Bonjour ${p.name}, une course Luxora a été réservée pour vous. '
@@ -145,11 +185,28 @@ class _RidePinCardState extends ConsumerState<RidePinCard> {
             style: LuxoraTextStyles.bodySmall.copyWith(fontSize: 12),
           ),
           if (passenger != null && _pin != null) ...[
+            if (_waSent) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.check_circle_rounded, size: 16, color: LuxoraColors.success),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Code envoyé à ${passenger.name} par WhatsApp.',
+                      style: LuxoraTextStyles.bodySmall.copyWith(fontSize: 12, color: LuxoraColors.success),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: () => _sendToPassenger(passenger),
+              onPressed: _sending ? null : () => _sendToPassenger(passenger),
               icon: const Icon(Icons.send_rounded, size: 18, color: LuxoraColors.champagne),
-              label: Text('Envoyer le code à ${passenger.name} par WhatsApp'),
+              label: Text(_waSent
+                  ? 'Renvoyer le code par WhatsApp'
+                  : 'Envoyer le code à ${passenger.name} par WhatsApp'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: LuxoraColors.champagne,
                 side: const BorderSide(color: LuxoraColors.champagne),

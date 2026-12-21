@@ -260,7 +260,7 @@ mountPush(app, { admin, db });
 mountShare(app, { admin, db });
 mountLoyalty(app, { admin, db });
 mountStops(app, { admin, db });
-mountRidePin(app, { admin, db });
+mountRidePin(app, { admin, db, wa: { token: WA_TOKEN, phoneId: WA_PHONE_NUMBER_ID, version: GRAPH_VERSION, lang: WA_LANG } });
 mountRides(app, { admin, db });
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));
