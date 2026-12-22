@@ -128,8 +128,11 @@ class _RideRouteMapState extends State<RideRouteMap> {
     final r = widget.route;
     final route = r.isEmpty
         ? ''
-        : '${r.length}${r.first.latitude.toStringAsFixed(4)}'
-            '${r.last.latitude.toStringAsFixed(4)}';
+        : '${r.length}${r.first.latitude.toStringAsFixed(5)}'
+            '${r[r.length ~/ 2].latitude.toStringAsFixed(5)}'
+            '${r[r.length ~/ 2].longitude.toStringAsFixed(5)}'
+            '${r.last.latitude.toStringAsFixed(5)}'
+            '${r.last.longitude.toStringAsFixed(5)}';
     final m = widget.markers
         .map((e) => '${e.position.latitude.toStringAsFixed(5)}'
             '${e.position.longitude.toStringAsFixed(5)}${e.filled}')
@@ -293,10 +296,11 @@ class _RideRouteMapState extends State<RideRouteMap> {
       ));
       final cg = widget.congestion;
       if (cg.isNotEmpty && cg.length == coords.length - 1) {
+        final segs = <PolylineAnnotationOptions>[];
         var start = 0;
         for (var i = 1; i <= cg.length; i++) {
           if (i == cg.length || cg[i] != cg[start]) {
-            await lines.create(PolylineAnnotationOptions(
+            segs.add(PolylineAnnotationOptions(
               geometry: LineString(coordinates: coords.sublist(start, i + 1)),
               lineColor: _congestionColor(cg[start]),
               lineWidth: 5,
@@ -304,6 +308,8 @@ class _RideRouteMapState extends State<RideRouteMap> {
             start = i;
           }
         }
+        // Un seul envoi : le tracé apparaît d'un bloc, sans morceaux mélangés.
+        await lines.createMulti(segs);
       } else {
         await lines.create(PolylineAnnotationOptions(
           geometry: LineString(coordinates: coords),

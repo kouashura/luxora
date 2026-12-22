@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -10,18 +11,22 @@ class RouteResult {
     required this.distanceMeters,
     required this.durationSeconds,
     this.congestion = const [],
+    this.estimated = false,
   });
 
   final List<LatLng> points;
   final double distanceMeters;
   final double durationSeconds;
+  final List<String> congestion;
+
+  /// Vrai si Mapbox n'a pas répondu : tracé direct entre les points (secours).
+  final bool estimated;
 
   String get etaText {
     final t = DateTime.now().add(Duration(seconds: durationSeconds.round()));
     return '${t.hour.toString().padLeft(2, '0')}:'
         '${t.minute.toString().padLeft(2, '0')}';
   }
-  final List<String> congestion;
 
   String get distanceText {
     if (distanceMeters < 1000) return '${distanceMeters.round()} m';
@@ -37,12 +42,17 @@ class RouteResult {
   }
 }
 
+/// Itinéraires Mapbox, toujours dans l'ordre donné (départ → arrêts → arrivée).
+/// 1) driving-traffic, 2) driving si le trafic ne répond pas, avec délai maximal
+/// et un second essai. Les résultats récents sont gardés 2 minutes en mémoire.
 class RoutingService {
   RoutingService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
 
   static const _token = String.fromEnvironment('MAPBOX_TOKEN');
+  static const _timeout = Duration(seconds: 12);
+  static final Map<String, (DateTime, RouteResult)> _cache = {};
 
   Future<RouteResult?> getRoute({
     required LatLng origin,
@@ -50,16 +60,41 @@ class RoutingService {
     String costing = 'auto',
     List<LatLng> via = const [],
   }) async {
+    final pts = <LatLng>[origin];
+    for (final p in [...via, destination]) {
+      // Ignore un point collé au précédent (évite les demi-tours parasites).
+      if (const Distance()(pts.last, p) > 15) pts.add(p);
+    }
+    if (pts.length < 2) pts.add(destination);
+    if (pts.length > 25) return null;
+    final coords = pts
+        .map((p) => '${p.longitude.toStringAsFixed(6)},${p.latitude.toStringAsFixed(6)}')
+        .join(';');
+    final hit = _cache[coords];
+    if (hit != null && DateTime.now().difference(hit.$1).inMinutes < 2) {
+      return hit.$2;
+    }
+    for (final profile in ['driving-traffic', 'driving-traffic', 'driving']) {
+      final r = await _fetch(profile, coords, pts.length - 1);
+      if (r != null) {
+        if (_cache.length > 30) _cache.clear();
+        _cache[coords] = (DateTime.now(), r);
+        return r;
+      }
+    }
+    debugPrint('ROUTING: échec Mapbox, aucun tracé');
+    return null;
+  }
+
+  Future<RouteResult?> _fetch(String profile, String coords, int legs) async {
     try {
-      final coords = [origin, ...via, destination]
-          .map((p) => '${p.longitude},${p.latitude}')
-          .join(';');
-      final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'
-          '$coords'
-          '?geometries=polyline6&overview=full&annotations=congestion&access_token=$_token';
-      final response = await _client.get(Uri.parse(url));
+      final url = 'https://api.mapbox.com/directions/v5/mapbox/$profile/$coords'
+          '?geometries=polyline6&overview=full'
+          '${profile == 'driving-traffic' ? '&annotations=congestion' : ''}'
+          '&access_token=$_token';
+      final response = await _client.get(Uri.parse(url)).timeout(_timeout);
       if (response.statusCode != 200) {
-        debugPrint('ROUTING ERREUR ${response.statusCode}');
+        debugPrint('ROUTING $profile ERREUR ${response.statusCode}');
         return null;
       }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -67,15 +102,19 @@ class RoutingService {
       if (routes.isEmpty) return null;
       final r = routes[0] as Map<String, dynamic>;
       final points = _decodePolyline(r['geometry'] as String, precision: 6);
+      if (points.length < 2) return null;
       List<String> cong = const [];
       try {
-        final legs = r['legs'] as List;
-        final all = <String>[];
-        for (final leg in legs) {
-          final ann = (leg as Map)['annotation'] as Map?;
-          all.addAll(((ann?['congestion'] as List?) ?? []).cast<String>());
+        final legList = r['legs'] as List;
+        if (legList.length == legs) {
+          final all = <String>[];
+          for (final leg in legList) {
+            final ann = (leg as Map)['annotation'] as Map?;
+            all.addAll(((ann?['congestion'] as List?) ?? []).cast<String>());
+          }
+          // Couleurs du trafic seulement si elles collent exactement au tracé.
+          if (all.length == points.length - 1) cong = all;
         }
-        cong = all;
       } catch (_) {}
       return RouteResult(
         congestion: cong,
@@ -84,7 +123,7 @@ class RoutingService {
         durationSeconds: (r['duration'] as num).toDouble(),
       );
     } catch (e) {
-      debugPrint('ROUTING EXCEPTION: $e');
+      debugPrint('ROUTING $profile EXCEPTION: $e');
       return null;
     }
   }

@@ -1,5 +1,6 @@
 import '../widgets/ride_contact.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart' as fa;
 import 'package:cloud_firestore/cloud_firestore.dart' as fs;
@@ -82,6 +83,47 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
   List<LatLng> _lastRoute = const [];
   List<String> _lastCongestion = const [];
 
+  // Itinéraire stable : origine figée, recalcul seulement si l'objectif change,
+  // si le chauffeur sort du tracé (> 80 m) ou toutes les 3 minutes (trafic).
+  LatLng? _routeOrigin;
+  DateTime _originAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String _goalKey = '';
+  int _progressIdx = 0;
+
+  /// Projette [p] sur le tracé : (index du segment, point projeté, distance en m).
+  (int, LatLng, double) _snapOn(List<LatLng> pts, LatLng p, int from, int to) {
+    final kx = math.cos(p.latitude * math.pi / 180) * 111320.0;
+    const ky = 110540.0;
+    var best = (from, p, double.infinity);
+    for (var i = math.max(0, from); i <= to && i + 1 < pts.length; i++) {
+      final a = pts[i], b = pts[i + 1];
+      final ax = (a.longitude - p.longitude) * kx, ay = (a.latitude - p.latitude) * ky;
+      final dx = (b.longitude - a.longitude) * kx, dy = (b.latitude - a.latitude) * ky;
+      final len2 = dx * dx + dy * dy;
+      final t = len2 == 0 ? 0.0 : (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0);
+      final px = ax + t * dx, py = ay + t * dy;
+      final d = math.sqrt(px * px + py * py);
+      if (d < best.$3) {
+        best = (
+          i,
+          LatLng(a.latitude + (b.latitude - a.latitude) * t,
+              a.longitude + (b.longitude - a.longitude) * t),
+          d,
+        );
+      }
+    }
+    return best;
+  }
+
+  /// Avance sur le tracé en cherchant d'abord vers l'avant (routes aller-retour).
+  (int, LatLng, double)? _progressOf(LatLng p) {
+    final r = _lastRoute;
+    if (r.length < 2) return null;
+    var s = _snapOn(r, p, _progressIdx - 3, math.min(r.length - 2, _progressIdx + 400));
+    if (s.$3 > 60) s = _snapOn(r, p, 0, r.length - 2);
+    return s.$3.isFinite ? s : null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -153,34 +195,79 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
         status == 'driver_arriving' ||
         status == 'arrived' ||
         status == 'waiting';
-    final LatLng? origin = (started || beforePickup) ? driverPos : pickup;
+    final LatLng? liveOrigin = (started || beforePickup) ? driverPos : pickup;
     final LatLng? target = beforePickup ? pickup : destination?.latLng;
-    // Arrêts encore à faire : l'itinéraire et la carte passent par eux.
+    final allStops = tracking?.stops ?? const <Map<String, dynamic>>[];
+    // Arrêts pas encore faits : affichés sur la carte.
     final pendingStops = [
-      for (final s in tracking?.stops ?? const <Map<String, dynamic>>[])
+      for (final s in allStops)
         if (s['status'] != 'done' && s['lat'] is num && s['lng'] is num)
           LatLng((s['lat'] as num).toDouble(), (s['lng'] as num).toDouble()),
     ];
-    final viaKey = beforePickup
+    // Le tracé ne repasse jamais par un arrêt où le chauffeur est déjà arrivé.
+    final routeStops = beforePickup
+        ? const <LatLng>[]
+        : [
+            for (final s in allStops)
+              if (s['status'] != 'done' &&
+                  s['arrivedAt'] == null &&
+                  s['lat'] is num &&
+                  s['lng'] is num)
+                LatLng((s['lat'] as num).toDouble(), (s['lng'] as num).toDouble()),
+          ];
+    final viaKey = routeStops
+        .map((p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}')
+        .join('|');
+    final goalKey = target == null
         ? ''
-        : pendingStops
-            .map((p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}')
-            .join('|');
+        : '${target.latitude.toStringAsFixed(5)},${target.longitude.toStringAsFixed(5)}#$viaKey';
+    if (goalKey != _goalKey) {
+      _goalKey = goalKey;
+      _routeOrigin = null;
+      _lastRoute = const [];
+      _lastCongestion = const [];
+      _progressIdx = 0;
+    }
+    final prog = (liveOrigin != null && (started || beforePickup))
+        ? _progressOf(liveOrigin)
+        : null;
+    if (liveOrigin != null &&
+        (_routeOrigin == null ||
+            (prog != null && prog.$3 > 80) ||
+            (prog == null && _lastRoute.length >= 2) ||
+            DateTime.now().difference(_originAt).inMinutes >= 3)) {
+      _routeOrigin = liveOrigin;
+      _originAt = DateTime.now();
+    }
+    final origin = _routeOrigin;
     final routeAsync = (origin == null || target == null)
         ? null
         : ref.watch(_clientRouteProvider((
-            double.parse(origin.latitude.toStringAsFixed(3)),
-            double.parse(origin.longitude.toStringAsFixed(3)),
+            double.parse(origin.latitude.toStringAsFixed(5)),
+            double.parse(origin.longitude.toStringAsFixed(5)),
             double.parse(target.latitude.toStringAsFixed(5)),
             double.parse(target.longitude.toStringAsFixed(5)),
             viaKey,
           )));
     final liveRoute = routeAsync?.valueOrNull ?? _route;
     final freshPts = routeAsync?.valueOrNull?.points;
-    if (freshPts != null && freshPts.isNotEmpty) {
+    if (freshPts != null && freshPts.isNotEmpty && !identical(freshPts, _lastRoute)) {
       _lastRoute = freshPts;
       _lastCongestion = routeAsync?.valueOrNull?.congestion ?? const [];
+      _progressIdx = 0;
     }
+    // En attendant Mapbox (ou s'il ne répond pas) : tracé direct dans le bon ordre.
+    final shownRoute = _lastRoute.isNotEmpty
+        ? _lastRoute
+        : [
+            if (liveOrigin != null) liveOrigin,
+            ...routeStops,
+            if (target != null) target,
+          ];
+    final shownProg = _lastRoute.isNotEmpty && (started || beforePickup) && driverPos != null
+        ? _progressOf(driverPos)
+        : null;
+    if (shownProg != null && shownProg.$3 <= 60) _progressIdx = shownProg.$1;
 
 
     return LuxoraScaffold(
@@ -198,8 +285,12 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
             child: Stack(
               children: [
                 RideRouteMap(
-                  route: _lastRoute,
-                  congestion: _lastCongestion,
+                  route: shownRoute,
+                  congestion: _lastRoute.isEmpty ? const [] : _lastCongestion,
+                  progressIndex:
+                      shownProg != null && shownProg.$3 <= 60 ? shownProg.$1 : 0,
+                  progressPoint:
+                      shownProg != null && shownProg.$3 <= 60 ? shownProg.$2 : null,
                   markers: [
                     RouteMarker(pickup),
                     for (final p in pendingStops) RouteMarker(p),
@@ -212,6 +303,7 @@ class _RideTrackingPageState extends ConsumerState<RideTrackingPage> {
                   bottomPadding: 60,
                   topPadding: 120,
                   onRefresh: () async {
+                    setState(() => _routeOrigin = null);
                     ref.invalidate(_clientRouteProvider);
                     await Future<void>.delayed(
                         const Duration(milliseconds: 1200));

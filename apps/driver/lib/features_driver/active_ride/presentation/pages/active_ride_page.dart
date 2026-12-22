@@ -502,8 +502,12 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
     }
     final from = _routeFrom!;
     // En course : d'abord le prochain arrêt, puis la destination.
-    final nextStop =
-        ride.status == ActiveRideStatus.inProgress ? ride.nextStop : null;
+    // En course : prochain arrêt pas encore atteint, puis la destination.
+    // Pendant l'attente à un arrêt, le guidage montre déjà la suite (pas de demi-tour).
+    final notReached = ride.stops.where((s) => !s.done && s.arrivedAt == null);
+    final nextStop = ride.status == ActiveRideStatus.inProgress && notReached.isNotEmpty
+        ? notReached.first
+        : null;
     final LatLng? to = toPickup
         ? ride.pickupLatLng
         : (nextStop?.latLng ?? ride.destinationLatLng);
@@ -582,7 +586,7 @@ class _MapLayoutState extends ConsumerState<_MapLayout> {
     final target = (toPickup || atPickup)
         ? ride.pickupAddress
         : (nextStop != null
-            ? 'Arrêt ${ride.nextStopIndex + 1} : ${nextStop.label}'
+            ? 'Arrêt ${ride.stops.indexOf(nextStop) + 1} : ${nextStop.label}'
             : ride.destinationAddress);
     final loadingRoute = (nav?.loading ?? false) && _lastRoute.isEmpty;
     final durationText = (nav?.route != null ? nav!.durationText : null) ??

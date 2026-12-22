@@ -131,7 +131,12 @@ export default function mountStops(app, { admin, db }) {
   // Départ : chauffeur à plus de STOP_LEAVE_M (200 m) après au moins 30 s sur place.
   // Les boutons du chauffeur restent disponibles en secours. Coupure : STOP_AUTO=0.
   const AUTO = process.env.STOP_AUTO !== "0";
-  const ARRIVE_M = Number(process.env.STOP_ARRIVE_M || 80);
+  const ARRIVE_M = Number(process.env.STOP_ARRIVE_M || 120);
+  // Arrêt « frôlé » : le chauffeur est passé à moins de NEAR_M puis s'éloigne de PASS_M
+  // en se rapprochant de la suite du trajet -> l'arrêt est validé quand même.
+  const NEAR_M = Number(process.env.STOP_NEAR_M || 250);
+  const PASS_M = Number(process.env.STOP_PASS_M || 250);
+  const closest = new Map();
   const LEAVE_M = Number(process.env.STOP_LEAVE_M || 200);
   const MIN_DWELL_MS = 30000;
   const autoBusy = new Set();
@@ -149,17 +154,37 @@ export default function mountStops(app, { admin, db }) {
         const s = stops[i], pt = ll(s);
         if (!dl || !pt || !at || now - at > 120000) return null;
         const d = haversine(dl, pt);
+        const key = `${ref.id}:${i}:${pt.lat.toFixed(5)},${pt.lng.toFixed(5)}`;
+        const prev = closest.get(key);
+        if (!prev || d < prev.d) closest.set(key, { d, at: now });
+        if (closest.size > 2000) closest.clear();
+        const best = closest.get(key) || { d, at: now };
         let what;
         if (!s.arrivedAt) {
-          if (d > ARRIVE_M) return null;
-          s.arrivedAt = now;
-          s.autoArrived = true;
-          what = "arrivé";
+          if (d <= ARRIVE_M) {
+            s.arrivedAt = now;
+            s.autoArrived = true;
+            what = "arrivé";
+          } else {
+            const nx = (i + 1 < stops.length ? ll(stops[i + 1]) : null) || ll(b.destinationLocation);
+            const towardNext = !nx || haversine(dl, nx) < haversine(pt, nx);
+            if (!(best.d <= NEAR_M && d >= best.d + PASS_M && towardNext)) return null;
+            s.arrivedAt = best.at;
+            s.status = "done";
+            s.leftAt = now;
+            s.autoArrived = true;
+            s.autoLeft = true;
+            s.autoPassed = true;
+            s.closestM = Math.round(best.d);
+            closest.delete(key);
+            what = `validé (passé à ${Math.round(best.d)} m)`;
+          }
         } else {
           if (d < LEAVE_M || now - Number(s.arrivedAt) < MIN_DWELL_MS) return null;
           s.status = "done";
           s.leftAt = now;
           s.autoLeft = true;
+          closest.delete(key);
           what = "reparti";
         }
         tx.update(ref, { stops, stopsVersion: (b.stopsVersion || 0) + 1, updatedAt: FV.serverTimestamp() });
