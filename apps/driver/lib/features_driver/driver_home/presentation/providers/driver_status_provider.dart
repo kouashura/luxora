@@ -1,5 +1,6 @@
 import 'package:luxora_driver/features_driver/active_ride/domain/offline_rules.dart';
 import 'dart:async';
+import 'package:luxora_driver/core/services/waze.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -139,6 +140,17 @@ class DriverStatusNotifier extends StateNotifier<DriverStatusState> {
         error: 'Solde insuffisant (${wallet.balance.toStringAsFixed(0)} F). '
             'Rechargez votre portefeuille.',
       );
+      return;
+    }
+
+    // Waze obligatoire pour le guidage pendant les courses (Android).
+    if (defaultTargetPlatform == TargetPlatform.android && !await wazeInstalled()) {
+      state = state.copyWith(
+        isLoading: false,
+        error: 'Installez Waze pour passer en ligne : il sert au guidage '
+            'pendant les courses. Le Play Store vient de s\'ouvrir.',
+      );
+      unawaited(installWaze());
       return;
     }
 
