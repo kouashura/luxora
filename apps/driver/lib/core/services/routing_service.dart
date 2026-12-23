@@ -83,7 +83,7 @@ class RoutingService {
       final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'
           '${origin.longitude},${origin.latitude};'
           '${destination.longitude},${destination.latitude}'
-          '?geometries=polyline6&overview=full&annotations=congestion&steps=true&language=fr$bearing&access_token=$_token';
+          '?geometries=polyline6&overview=full&annotations=congestion&alternatives=true&steps=true&language=fr$bearing&access_token=$_token';
       final response = await _client.get(Uri.parse(url));
       if (response.statusCode != 200) {
         debugPrint('ROUTING ERREUR ${response.statusCode}: ${response.body}');
@@ -95,7 +95,12 @@ class RoutingService {
         debugPrint('ROUTING: aucune route (${data['code']})');
         return null;
       }
-      final r = routes[0] as Map<String, dynamic>;
+      // Le plus rapide parmi les itinéraires proposés (trafic compris).
+      var r = routes[0] as Map<String, dynamic>;
+      for (final x in routes.skip(1)) {
+        final m = x as Map<String, dynamic>;
+        if ((m['duration'] as num) < (r['duration'] as num)) r = m;
+      }
       final points = _decodePolyline(r['geometry'] as String, precision: 6);
       debugPrint('ROUTING OK points=${points.length}');
       List<String> cong = const [];

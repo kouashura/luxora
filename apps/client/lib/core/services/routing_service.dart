@@ -12,6 +12,7 @@ class RouteResult {
     required this.durationSeconds,
     this.congestion = const [],
     this.estimated = false,
+    this.typicalSeconds,
   });
 
   final List<LatLng> points;
@@ -21,6 +22,17 @@ class RouteResult {
 
   /// Vrai si Mapbox n'a pas répondu : tracé direct entre les points (secours).
   final bool estimated;
+
+  /// Durée habituelle à cette heure (Mapbox), pour mesurer le retard dû aux bouchons.
+  final double? typicalSeconds;
+
+  /// Minutes perdues dans les bouchons par rapport à d'habitude (0 si inconnu).
+  int get trafficDelayMinutes {
+    final t = typicalSeconds;
+    if (t == null || t <= 0) return 0;
+    final d = ((durationSeconds - t) / 60).round();
+    return d > 0 ? d : 0;
+  }
 
   String get etaText {
     final t = DateTime.now().add(Duration(seconds: durationSeconds.round()));
@@ -90,6 +102,7 @@ class RoutingService {
     try {
       final url = 'https://api.mapbox.com/directions/v5/mapbox/$profile/$coords'
           '?geometries=polyline6&overview=full'
+          '${legs == 1 ? '&alternatives=true' : ''}'
           '${profile == 'driving-traffic' ? '&annotations=congestion' : ''}'
           '&access_token=$_token';
       final response = await _client.get(Uri.parse(url)).timeout(_timeout);
@@ -100,7 +113,12 @@ class RoutingService {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final routes = (data['routes'] as List?) ?? [];
       if (routes.isEmpty) return null;
-      final r = routes[0] as Map<String, dynamic>;
+      // Le plus rapide parmi les itinéraires proposés (trafic compris).
+      var r = routes[0] as Map<String, dynamic>;
+      for (final x in routes.skip(1)) {
+        final m = x as Map<String, dynamic>;
+        if ((m['duration'] as num) < (r['duration'] as num)) r = m;
+      }
       final points = _decodePolyline(r['geometry'] as String, precision: 6);
       if (points.length < 2) return null;
       List<String> cong = const [];
@@ -121,6 +139,7 @@ class RoutingService {
         points: points,
         distanceMeters: (r['distance'] as num).toDouble(),
         durationSeconds: (r['duration'] as num).toDouble(),
+        typicalSeconds: (r['duration_typical'] as num?)?.toDouble(),
       );
     } catch (e) {
       debugPrint('ROUTING $profile EXCEPTION: $e');

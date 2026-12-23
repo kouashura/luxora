@@ -1152,7 +1152,8 @@ class _StatusBanner extends ConsumerWidget {
                 if (route != null) ...[
                   const SizedBox(height: 2),
                   Text(
-                    '${route!.distanceText} · ${route!.durationText}',
+                    '${route!.distanceText} · ${route!.durationText}'
+                    '${route!.trafficDelayMinutes >= 3 ? ' · +${route!.trafficDelayMinutes} min de bouchons' : ''}',
                     style: LuxoraTextStyles.caption.copyWith(
                       fontSize: 10,
                       color: LuxoraColors.textTertiary,
