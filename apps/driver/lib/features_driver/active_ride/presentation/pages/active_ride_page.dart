@@ -13,6 +13,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../../core/services/routing_service.dart';
+import '../../../../../core/services/waze.dart';
 import '../../../../../core/services/off_route_detector.dart';
 
 import '../../../../../app/router/route_names.dart';
@@ -1359,69 +1360,65 @@ class _ExternalNavButton extends StatelessWidget {
 
   final LatLng target;
 
-  Future<void> _open(BuildContext context, bool waze) async {
-    final lat = target.latitude;
-    final lng = target.longitude;
-    final url = waze
-        ? 'https://waze.com/ul?ll=$lat,$lng&navigate=yes'
-        : 'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving';
-    var ok = false;
-    try {
-      ok = await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (_) {}
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Impossible d'ouvrir l'application.")),
-      );
-    }
+  void _chooser(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: LuxoraColors.graphite,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.navigation_rounded,
+                  color: LuxoraColors.champagne),
+              title: Text('Waze (recommandé)', style: LuxoraTextStyles.bodyMedium),
+              onTap: () {
+                Navigator.pop(sheet);
+                openWaze(context, target);
+              },
+            ),
+            ListTile(
+              leading:
+                  const Icon(Icons.map_rounded, color: LuxoraColors.champagne),
+              title: Text('Google Maps', style: LuxoraTextStyles.bodyMedium),
+              onTap: () {
+                Navigator.pop(sheet);
+                openGoogleMaps(context, target);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return FloatingActionButton.small(
-      heroTag: null,
-      backgroundColor: LuxoraColors.obsidian,
-      foregroundColor: LuxoraColors.champagne,
-      shape: const CircleBorder(
+    // Un appui : Waze. Appui long : choisir Google Maps.
+    return Material(
+      color: LuxoraColors.obsidian,
+      shape: const StadiumBorder(
         side: BorderSide(color: LuxoraColors.champagne),
       ),
-      onPressed: () => showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: LuxoraColors.graphite,
-        builder: (sheet) => SafeArea(
-          child: Column(
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: () => openWaze(context, target),
+        onLongPress: () => _chooser(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                leading: const Icon(
-                  Icons.map_rounded,
-                  color: LuxoraColors.champagne,
-                ),
-                title: Text('Google Maps', style: LuxoraTextStyles.bodyMedium),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  _open(context, false);
-                },
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.navigation_rounded,
-                  color: LuxoraColors.champagne,
-                ),
-                title: Text('Waze', style: LuxoraTextStyles.bodyMedium),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  _open(context, true);
-                },
-              ),
+              const Icon(Icons.navigation_rounded,
+                  size: 18, color: LuxoraColors.champagne),
+              const SizedBox(width: 6),
+              Text('Waze',
+                  style: LuxoraTextStyles.labelLarge
+                      .copyWith(color: LuxoraColors.champagne, fontSize: 13)),
             ],
           ),
         ),
       ),
-      child: const Icon(Icons.open_in_new_rounded),
     );
   }
 }
