@@ -6,7 +6,7 @@ const MAPBOX = process.env.MAPBOX_TOKEN || "";
 
 // Barème : miroir de PricingConfig (app client). À modifier ici ET dans l'app.
 const P = {
-  baseFare: 500, perKm: 150, perMinute: 15, minimumFare: 1000, roundTo: 100,
+  baseFare: 1000, perKm: 200, perMinute: 25, minimumFare: 1500, roundTo: 100,
   maxSurge: 1.8, offerMin: 0.9, offerMax: 1.3,
   freeWait: 3, waitRate: 500, maxWaitBilled: 30,
   freePause: 5, pauseRate: 500, maxPauseMin: 120,

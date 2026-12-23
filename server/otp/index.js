@@ -13,6 +13,7 @@ import mountRideGuard from "./rideGuard.js";
 import mountAgentKyc from "./agentkyc.js";
 import mountWavePages from "./wavepages.js";
 import mountRides from "./rides.js";
+import mountPricing from "./pricing.js";
 import mountLoyalty from "./loyalty.js";
 import mountStops from "./stops.js";
 import mountRidePin from "./ridepin.js";
@@ -262,5 +263,6 @@ mountLoyalty(app, { admin, db });
 mountStops(app, { admin, db });
 mountRidePin(app, { admin, db, wa: { token: WA_TOKEN, phoneId: WA_PHONE_NUMBER_ID, version: GRAPH_VERSION, lang: WA_LANG } });
 mountRides(app, { admin, db });
+mountPricing(app, { admin, db });
 
 app.listen(Number(PORT), () => console.log(`OTP server sur :${PORT}`));

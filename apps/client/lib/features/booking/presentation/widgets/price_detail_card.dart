@@ -70,7 +70,7 @@ class PriceDetailCard extends ConsumerWidget {
           _row('Temps de trajet', PricingService.format(q.time * m)),
           if (q.hasSurge)
             _row(
-              'Forte demande ×${q.surge.toStringAsFixed(2)}',
+              ref.watch(quoteReasonProvider) ?? 'Forte demande ×${q.surge.toStringAsFixed(2)}',
               'inclus',
               color: LuxoraColors.champagne,
             ),

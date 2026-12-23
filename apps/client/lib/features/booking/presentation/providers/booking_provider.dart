@@ -9,6 +9,7 @@ import '../../../../core/firebase/providers/firestore_providers.dart';
 import '../../../../core/firebase/models/booking_model.dart';
 import '../../domain/entities/booking_entities.dart';
 import 'destination_provider.dart';
+import 'booking_price_provider.dart';
 
 // ─── État du flux Booking (local, non persisté) ──────────
 @immutable
@@ -102,6 +103,7 @@ class BookingNotifier extends StateNotifier<BookingState> {
       final pick = _ref.read(selectedPickupProvider);
       final stops = _ref.read(selectedStopsProvider);
       final passenger = _ref.read(passengerProvider);
+      final quoteId = _ref.read(serverQuoteProvider).valueOrNull?.id;
       final bookingId = await repository.createBooking(
         clientId: uid,
         pickup: state.pickup,
@@ -116,6 +118,7 @@ class BookingNotifier extends StateNotifier<BookingState> {
             : GeoPoint(dest.latLng.latitude, dest.latLng.longitude),
         extraFields: {
           ...?extraFields,
+          if (quoteId != null) 'quoteId': quoteId,
           if (passenger != null) ...{
             'forOther': true,
             'passengerName': passenger.name,

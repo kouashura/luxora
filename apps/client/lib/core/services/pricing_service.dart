@@ -1,10 +1,10 @@
 /// Moteur de prix hybride Luxora, tout en FCFA.
 class PricingConfig {
   const PricingConfig({
-    this.baseFare = 500,
-    this.perKm = 150,
-    this.perMinute = 15,
-    this.minimumFare = 1000,
+    this.baseFare = 1000,
+    this.perKm = 200,
+    this.perMinute = 25,
+    this.minimumFare = 1500,
     this.roundTo = 100,
     this.maxSurge = 1.8,
     this.freeWaitMinutes = 3,
@@ -88,14 +88,15 @@ class PricingService {
   double timeSurge(DateTime now) {
     final h = now.hour + now.minute / 60;
     final weekday = now.weekday <= 5;
-    if (weekday && ((h >= 7 && h < 9.5) || (h >= 16.5 && h < 20))) {
-      return 1.25;
+    if (weekday && ((h >= 6.5 && h < 9.5) || (h >= 16.5 && h < 20.5))) {
+      return 1.2;
     }
-    // Nuits de vendredi et samedi : 22h-24h, puis 0h-2h le lendemain.
+    // Nuits de vendredi et samedi : 22h-24h, puis 0h-5h le lendemain.
     final weekendNight =
         ((now.weekday == 5 || now.weekday == 6) && h >= 22) ||
-            ((now.weekday == 6 || now.weekday == 7) && h < 2);
-    if (weekendNight) return 1.2;
+            ((now.weekday == 6 || now.weekday == 7) && h < 5);
+    if (weekendNight) return 1.25;
+    if (h >= 22 || h < 5) return 1.15;
     return 1.0;
   }
 
